@@ -1,0 +1,7 @@
+fastapi
+uvicorn
+pydantic
+numpy
+pillow
+requests
+psycopg2-binary

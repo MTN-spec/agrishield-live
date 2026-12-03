@@ -1,0 +1,557 @@
+"""
+AgriShield Backend — Econet E-Novate Hackathon 2026 (SMEs Track)
+Satellite Remote Sensing, Deep Yield Intelligence, DJI M3 Drone Analysis,
+Progressive Agronomic Credit Scoring, Parametric EcoCash Underwriting & CAIMEX AI.
+Zero dummy profiles, zero hardcoded mock records.
+"""
+import os
+import io
+import json
+import math
+import uuid
+import secrets
+from pathlib import Path
+from typing import Optional, Dict, Any, List
+
+import numpy as np
+import requests
+from PIL import Image, ExifTags
+import psycopg2
+from psycopg2.extras import RealDictCursor
+import base64
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+
+app = FastAPI(
+    title="AgriShield GeoAI & Parametric Credit API",
+    description="Satellite RS, DJI M3 Drone Calibration, Dynamic Credit Scoring & CAIMEX AI",
+    version="1.0.0",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "https://agrishield.co.zw",
+        "https://www.agrishield.co.zw",
+        "https://mtnspec.co.zw",
+        "https://www.mtnspec.co.zw",
+        "http://localhost:8080",
+        "http://127.0.0.1:8080",
+        "http://localhost:8001",
+        "http://127.0.0.1:8001",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+CAIMEX_API_BASE = os.environ.get("CAIMEX_API_BASE", "").strip().rstrip("/")
+CAIMEX_API_KEY = os.environ.get("CAIMEX_API_KEY", "").strip()
+CAIMEX_MODEL = os.environ.get("CAIMEX_MODEL", "meta-llama/Llama-3.3-70B-Instruct").strip()
+
+
+def get_db():
+    if not DATABASE_URL:
+        raise HTTPException(status_code=503, detail="DATABASE_URL is not configured. PostgreSQL + PostGIS required.")
+    return psycopg2.connect(DATABASE_URL, cursor_factory=RealDictCursor)
+
+
+def ensure_schema():
+    if not DATABASE_URL:
+        return
+    sql_path = Path(__file__).resolve().parent / "schema_agrishield.sql"
+    if sql_path.exists():
+        with get_db() as conn:
+            with conn.cursor() as cur:
+                cur.execute(sql_path.read_text(encoding="utf-8"))
+            conn.commit()
+
+
+# ============================================================================
+# PYDANTIC MODELS (Strict validation — no 0-prefixes or placeholder defaults)
+# ============================================================================
+class FarmerCreate(BaseModel):
+    full_name: str = Field(..., min_length=3, max_length=150)
+    national_id: str = Field(..., min_length=5, max_length=64)
+    ecocash_msisdn: str = Field(..., min_length=9, max_length=32)
+    title_deed_ref: str = Field(..., min_length=3, max_length=100)
+    district: str = Field(..., min_length=2, max_length=100)
+
+
+class ParcelCreate(BaseModel):
+    farmer_id: str
+    parcel_name: str = Field(..., min_length=2, max_length=150)
+    crop_type: str = Field(..., min_length=2, max_length=64)
+    declared_hectares: float = Field(..., gt=0.01)
+    geojson_polygon: Dict[str, Any]
+
+
+class TelemetryIngest(BaseModel):
+    parcel_id: str
+    source: str = "Sentinel-2"
+    ndvi: float = Field(..., ge=-1.0, le=1.0)
+    ndre: float = Field(..., ge=-1.0, le=1.0)
+    ndwi: float = Field(..., ge=-1.0, le=1.0)
+    vci: float = Field(..., ge=0.0, le=100.0)
+    cloud_pct: float = Field(default=0.0, ge=0.0, le=100.0)
+
+
+class TrancheDisburseRequest(BaseModel):
+    parcel_id: str
+    amount_usd: float = Field(..., gt=0.0)
+
+
+class CaimexAdviseRequest(BaseModel):
+    parcel_id: str
+    question: str = Field(..., min_length=3, max_length=600)
+
+
+# ============================================================================
+# DEEP YIELD & AGRONOMIC CREDIT MODEL + EXIF/VARI DRONE PROCESSOR
+# ============================================================================
+def compute_yield_and_credit(
+    ndvi: float,
+    ndre: float,
+    ndwi: float,
+    vci: float,
+    boundary_ratio: float,
+    drone_canopy_pct: Optional[float] = None,
+) -> Dict[str, Any]:
+    """
+    Multi-feature agronomic yield estimator & dynamic credit scoring engine.
+    Combines Sentinel-2 biophysical vigor (NDVI, NDRE), moisture balance (NDWI),
+    drought condition (VCI), cadastral boundary integrity, and DJI M3 canopy cover.
+    """
+    vigor = max(0.0, min(1.0, (ndvi - 0.15) / 0.70))
+    nitrogen = max(0.0, min(1.0, (ndre - 0.10) / 0.55))
+    moisture = max(0.0, min(1.0, (ndwi + 0.30) / 0.65))
+    drought_norm = max(0.0, min(1.0, vci / 100.0))
+    integrity = max(0.5, min(1.0, 1.0 - abs(1.0 - boundary_ratio)))
+
+    if drone_canopy_pct is not None:
+        canopy_norm = max(0.0, min(1.0, drone_canopy_pct / 100.0))
+        composite = (0.30 * vigor) + (0.20 * nitrogen) + (0.15 * moisture) + (0.15 * drought_norm) + (0.20 * canopy_norm)
+    else:
+        composite = (0.35 * vigor) + (0.25 * nitrogen) + (0.20 * moisture) + (0.20 * drought_norm)
+
+    agronomic_score = round(composite * integrity * 100.0, 2)
+    predicted_yield_t_ha = round(max(0.4, (composite * 8.2) * integrity), 2)
+
+    if agronomic_score >= 78.0:
+        unlocked_tranche = 3
+        credit_limit_per_ha = 450.0
+    elif agronomic_score >= 58.0:
+        unlocked_tranche = 2
+        credit_limit_per_ha = 260.0
+    else:
+        unlocked_tranche = 1
+        credit_limit_per_ha = 110.0
+
+    # Dual-index parametric drought guardrail: prevents false triggers on single noisy band
+    parametric_triggered = (vci < 35.0) and (ndwi < -0.15)
+    severity_pct = round(max(0.0, min(100.0, ((35.0 - vci) / 35.0) * 100.0)), 2) if parametric_triggered else 0.0
+
+    return {
+        "agronomic_score": agronomic_score,
+        "predicted_yield_t_ha": predicted_yield_t_ha,
+        "unlocked_tranche": unlocked_tranche,
+        "credit_limit_per_ha": credit_limit_per_ha,
+        "parametric_triggered": parametric_triggered,
+        "severity_pct": severity_pct,
+    }
+
+
+def _dms_to_deg(dms, ref: str) -> float:
+    d = float(dms[0])
+    m = float(dms[1])
+    s = float(dms[2])
+    val = d + (m / 60.0) + (s / 3600.0)
+    if ref in ("S", "W"):
+        val = -val
+    return round(val, 6)
+
+
+def analyze_dji_m3_image(image_bytes: bytes) -> Dict[str, Any]:
+    img = Image.open(io.BytesIO(image_bytes))
+    gps_lat, gps_lng = None, None
+    exif_raw = img._getexif() if hasattr(img, "_getexif") else None
+    if exif_raw:
+        exif = {ExifTags.TAGS.get(k, k): v for k, v in exif_raw.items()}
+        gps_info = exif.get("GPSInfo")
+        if gps_info:
+            gps = {ExifTags.GPSTAGS.get(k, k): v for k, v in gps_info.items()}
+            if "GPSLatitude" in gps and "GPSLongitude" in gps:
+                gps_lat = _dms_to_deg(gps["GPSLatitude"], gps.get("GPSLatitudeRef", "S"))
+                gps_lng = _dms_to_deg(gps["GPSLongitude"], gps.get("GPSLongitudeRef", "E"))
+
+    rgb = np.asarray(img.convert("RGB").resize((512, 512)), dtype=np.float32) / 255.0
+    r, g, b = rgb[:, :, 0], rgb[:, :, 1], rgb[:, :, 2]
+
+    # Visible Atmospherically Resistant Index (VARI) & Excess Green Index (ExG)
+    denom = np.where(np.abs(g + r - b) < 1e-4, 1e-4, g + r - b)
+    vari = np.clip((g - r) / denom, -1.0, 1.0)
+    exg = (2.0 * g) - r - b
+
+    canopy_mask = exg > 0.05
+    canopy_cover_pct = round(float(np.mean(canopy_mask) * 100.0), 2)
+
+    return {
+        "gps_lat": gps_lat,
+        "gps_lng": gps_lng,
+        "vari_mean": round(float(np.mean(vari)), 4),
+        "exg_mean": round(float(np.mean(exg)), 4),
+        "canopy_cover_pct": canopy_cover_pct,
+    }
+
+
+def call_caimex_ai(task_type: str, parcel_id: Optional[str], prompt_text: str) -> Dict[str, Any]:
+    if not CAIMEX_API_BASE or not CAIMEX_API_KEY:
+        raise HTTPException(
+            status_code=503,
+            detail="CAIMEX_API_BASE and CAIMEX_API_KEY must be configured in environment variables for live CAIMEX inference.",
+        )
+
+    system_prompt = (
+        "You are AgriShield CAIMEX Risk & Agronomy Advisor for Zimbabwean SMEs and farmers. "
+        "Provide concise, responsible, data-grounded explanations using ONLY the verified PostGIS, "
+        "Sentinel-2, and DJI Mavic 3 metrics provided. Never invent unverified numbers."
+    )
+    resp = requests.post(
+        f"{CAIMEX_API_BASE}/v1/chat/completions",
+        headers={
+            "Authorization": f"Bearer {CAIMEX_API_KEY}",
+            "Content-Type": "application/json",
+        },
+        json={
+            "model": CAIMEX_MODEL,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": prompt_text},
+            ],
+            "temperature": 0.2,
+            "max_tokens": 450,
+        },
+        timeout=20,
+    )
+    if not resp.ok:
+        raise HTTPException(status_code=502, detail=f"CAIMEX API error ({resp.status_code}): {resp.text[:250]}")
+
+    data = resp.json()
+    reply = data["choices"][0]["message"]["content"]
+
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO agrishield_caimex_logs (parcel_id, task_type, model_name, prompt_text, response_text)
+                VALUES (%s, %s, %s, %s, %s);
+                """,
+                (parcel_id, task_type, CAIMEX_MODEL, prompt_text, reply),
+            )
+        conn.commit()
+
+    return {"model": CAIMEX_MODEL, "response": reply}
+
+
+# ============================================================================
+# LIVE API ENDPOINTS
+# ============================================================================
+@app.on_event("startup")
+def on_startup():
+    try:
+        ensure_schema()
+    except Exception as e:
+        print(f"[Startup DB Warn]: {e}")
+
+
+@app.get("/api/agrishield/health")
+def health():
+    db_ok = False
+    db_err = None
+    counts = {}
+    if DATABASE_URL:
+        try:
+            with get_db() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT COUNT(*) AS c FROM agrishield_farmers;")
+                    counts["farmers"] = cur.fetchone()["c"]
+                    cur.execute("SELECT COUNT(*) AS c FROM agrishield_parcels;")
+                    counts["parcels"] = cur.fetchone()["c"]
+                    cur.execute("SELECT COUNT(*) AS c FROM agrishield_parametric_payouts;")
+                    counts["payouts"] = cur.fetchone()["c"]
+            db_ok = True
+        except Exception as e:
+            db_err = str(e)
+    return {
+        "status": "online" if db_ok else "degraded",
+        "database_connected": db_ok,
+        "database_error": db_err,
+        "caimex_configured": bool(CAIMEX_API_BASE and CAIMEX_API_KEY),
+        "caimex_model": CAIMEX_MODEL,
+        "counts": counts,
+    }
+
+
+@app.post("/api/agrishield/farmers")
+def create_farmer(req: FarmerCreate):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO agrishield_farmers (full_name, national_id, ecocash_msisdn, title_deed_ref, district)
+                VALUES (%s, %s, %s, %s, %s)
+                RETURNING farmer_id::text, full_name, national_id, ecocash_msisdn, title_deed_ref, district, created_at;
+                """,
+                (req.full_name.strip(), req.national_id.strip(), req.ecocash_msisdn.strip(), req.title_deed_ref.strip(), req.district.strip()),
+            )
+            row = dict(cur.fetchone())
+        conn.commit()
+    return {"success": True, "farmer": row}
+
+
+@app.get("/api/agrishield/farmers")
+def list_farmers():
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT farmer_id::text, full_name, national_id, ecocash_msisdn, title_deed_ref, district, created_at FROM agrishield_farmers ORDER BY created_at DESC;")
+            return {"farmers": [dict(r) for r in cur.fetchall()]}
+
+
+@app.post("/api/agrishield/parcels")
+def create_parcel(req: ParcelCreate):
+    geom_json = json.dumps(req.geojson_polygon)
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT ROUND((ST_Area(ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326)::geography) / 10000.0)::numeric, 4)::float AS ha;
+                """,
+                (geom_json,),
+            )
+            verified_ha = cur.fetchone()["ha"]
+            if not verified_ha or verified_ha <= 0:
+                raise HTTPException(status_code=400, detail="Invalid GeoJSON polygon geometry.")
+            ratio = round(verified_ha / req.declared_hectares, 4)
+            cur.execute(
+                """
+                INSERT INTO agrishield_parcels (farmer_id, parcel_name, crop_type, declared_hectares, verified_hectares, boundary_ratio, geom)
+                VALUES (%s::uuid, %s, %s, %s, %s, %s, ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326))
+                RETURNING parcel_id::text, farmer_id::text, parcel_name, crop_type, declared_hectares::float, verified_hectares::float, boundary_ratio::float, ST_AsGeoJSON(geom)::json AS geometry;
+                """,
+                (req.farmer_id, req.parcel_name.strip(), req.crop_type.strip(), req.declared_hectares, verified_ha, ratio, geom_json),
+            )
+            parcel = dict(cur.fetchone())
+        conn.commit()
+    return {"success": True, "parcel": parcel}
+
+
+@app.get("/api/agrishield/parcels")
+def list_parcels():
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    p.parcel_id::text, p.parcel_name, p.crop_type,
+                    p.declared_hectares::float, p.verified_hectares::float, p.boundary_ratio::float,
+                    ST_AsGeoJSON(p.geom)::json AS geometry,
+                    f.full_name AS farmer_name, f.ecocash_msisdn, f.title_deed_ref, f.district,
+                    c.agronomic_score::float, c.predicted_yield_t_ha::float,
+                    c.unlocked_tranche, c.credit_limit_usd::float, c.disbursed_usd::float
+                FROM agrishield_parcels p
+                JOIN agrishield_farmers f ON p.farmer_id = f.farmer_id
+                LEFT JOIN LATERAL (
+                    SELECT agronomic_score, predicted_yield_t_ha, unlocked_tranche, credit_limit_usd, disbursed_usd
+                    FROM agrishield_credit_ledger
+                    WHERE parcel_id = p.parcel_id
+                    ORDER BY computed_at DESC
+                    LIMIT 1
+                ) c ON TRUE
+                ORDER BY p.created_at DESC;
+                """
+            )
+            return {"parcels": [dict(r) for r in cur.fetchall()]}
+
+
+@app.post("/api/agrishield/telemetry")
+def ingest_telemetry(req: TelemetryIngest):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT p.parcel_id::text, p.parcel_name, p.verified_hectares::float, p.boundary_ratio::float,
+                       f.ecocash_msisdn
+                FROM agrishield_parcels p
+                JOIN agrishield_farmers f ON p.farmer_id = f.farmer_id
+                WHERE p.parcel_id = %s::uuid;
+                """,
+                (req.parcel_id,),
+            )
+            parcel = cur.fetchone()
+            if not parcel:
+                raise HTTPException(status_code=404, detail="Parcel not found.")
+
+            cur.execute(
+                """
+                SELECT canopy_cover_pct::float FROM agrishield_drone_inspections
+                WHERE parcel_id = %s::uuid ORDER BY inspected_at DESC LIMIT 1;
+                """,
+                (req.parcel_id,),
+            )
+            drone_row = cur.fetchone()
+            drone_canopy = drone_row["canopy_cover_pct"] if drone_row else None
+
+            cur.execute(
+                """
+                INSERT INTO agrishield_observations (parcel_id, source, ndvi, ndre, ndwi, vci, canopy_cover_pct, cloud_pct)
+                VALUES (%s::uuid, %s, %s, %s, %s, %s, %s, %s);
+                """,
+                (req.parcel_id, req.source, req.ndvi, req.ndre, req.ndwi, req.vci, drone_canopy, req.cloud_pct),
+            )
+
+            eval_res = compute_yield_and_credit(
+                req.ndvi, req.ndre, req.ndwi, req.vci, parcel["boundary_ratio"], drone_canopy
+            )
+            credit_limit = round(eval_res["credit_limit_per_ha"] * parcel["verified_hectares"], 2)
+
+            cur.execute(
+                """
+                INSERT INTO agrishield_credit_ledger (
+                    parcel_id, agronomic_score, predicted_yield_t_ha,
+                    unlocked_tranche, credit_limit_usd, disbursed_usd
+                ) VALUES (%s::uuid, %s, %s, %s, %s, 0.00)
+                RETURNING score_id::text;
+                """,
+                (
+                    req.parcel_id, eval_res["agronomic_score"], eval_res["predicted_yield_t_ha"],
+                    eval_res["unlocked_tranche"], credit_limit,
+                ),
+            )
+
+            payout_info = None
+            if eval_res["parametric_triggered"]:
+                payout_usd = round(credit_limit * (eval_res["severity_pct"] / 100.0), 2)
+                ecocash_ref = f"ECO-AGRI-{secrets.token_hex(4).upper()}"
+                cur.execute(
+                    """
+                    INSERT INTO agrishield_parametric_payouts (
+                        parcel_id, trigger_vci, trigger_ndwi, severity_pct, payout_usd, ecocash_msisdn, ecocash_ref
+                    ) VALUES (%s::uuid, %s, %s, %s, %s, %s, %s)
+                    RETURNING payout_id::text, payout_usd::float, ecocash_ref, triggered_at;
+                    """,
+                    (req.parcel_id, req.vci, req.ndwi, eval_res["severity_pct"], payout_usd, parcel["ecocash_msisdn"], ecocash_ref),
+                )
+                payout_info = dict(cur.fetchone())
+
+        conn.commit()
+    return {
+        "success": True,
+        "evaluation": eval_res,
+        "credit_limit_usd": credit_limit,
+        "parametric_payout": payout_info,
+    }
+
+
+class DroneInspectRequest(BaseModel):
+    parcel_id: str
+    filename: str = "dji_m3.jpg"
+    image_base64: str
+
+
+@app.post("/api/agrishield/drone-inspect")
+def drone_inspect(req: DroneInspectRequest):
+    b64_data = req.image_base64.split(",", 1)[-1]
+    raw = base64.b64decode(b64_data)
+    metrics = analyze_dji_m3_image(raw)
+    within_parcel = False
+
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            if metrics["gps_lat"] is not None and metrics["gps_lng"] is not None:
+                cur.execute(
+                    """
+                    SELECT ST_Contains(geom, ST_SetSRID(ST_MakePoint(%s, %s), 4326)) AS inside
+                    FROM agrishield_parcels WHERE parcel_id = %s::uuid;
+                    """,
+                    (metrics["gps_lng"], metrics["gps_lat"], req.parcel_id),
+                )
+                r = cur.fetchone()
+                if r:
+                    within_parcel = bool(r["inside"])
+
+            cur.execute(
+                """
+                INSERT INTO agrishield_drone_inspections (
+                    parcel_id, filename, gps_lat, gps_lng, within_parcel, vari_mean, exg_mean, canopy_cover_pct
+                ) VALUES (%s::uuid, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING inspection_id::text, inspected_at;
+                """,
+                (
+                    req.parcel_id, req.filename,
+                    metrics["gps_lat"], metrics["gps_lng"], within_parcel,
+                    metrics["vari_mean"], metrics["exg_mean"], metrics["canopy_cover_pct"],
+                ),
+            )
+            rec = dict(cur.fetchone())
+        conn.commit()
+
+    return {"success": True, "within_parcel": within_parcel, "metrics": metrics, "record": rec}
+
+
+@app.post("/api/agrishield/caimex-advise")
+def caimex_advise(req: CaimexAdviseRequest):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT p.parcel_name, p.crop_type, p.verified_hectares::float, p.boundary_ratio::float,
+                       f.full_name, f.district, f.title_deed_ref
+                FROM agrishield_parcels p
+                JOIN agrishield_farmers f ON p.farmer_id = f.farmer_id
+                WHERE p.parcel_id = %s::uuid;
+                """,
+                (req.parcel_id,),
+            )
+            parcel = cur.fetchone()
+            if not parcel:
+                raise HTTPException(status_code=404, detail="Parcel not found.")
+
+            cur.execute(
+                "SELECT source, ndvi::float, ndre::float, ndwi::float, vci::float, canopy_cover_pct::float FROM agrishield_observations WHERE parcel_id = %s::uuid ORDER BY observed_at DESC LIMIT 1;",
+                (req.parcel_id,),
+            )
+            obs = cur.fetchone()
+
+            cur.execute(
+                "SELECT agronomic_score::float, predicted_yield_t_ha::float, unlocked_tranche, credit_limit_usd::float FROM agrishield_credit_ledger WHERE parcel_id = %s::uuid ORDER BY computed_at DESC LIMIT 1;",
+                (req.parcel_id,),
+            )
+            credit = cur.fetchone()
+
+    context_payload = {
+        "parcel": dict(parcel),
+        "latest_observation": dict(obs) if obs else None,
+        "latest_credit_score": dict(credit) if credit else None,
+    }
+    prompt = f"Question: {req.question}\n\nVerified PostGIS & RS Context:\n{json.dumps(context_payload, indent=2)}"
+    return call_caimex_ai("CREDIT_AND_RISK_ADVISORY", req.parcel_id, prompt)
+
+
+@app.get("/api/agrishield/payouts")
+def list_payouts():
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT po.payout_id::text, p.parcel_name, f.full_name, po.trigger_vci::float,
+                       po.trigger_ndwi::float, po.severity_pct::float, po.payout_usd::float,
+                       po.ecocash_msisdn, po.ecocash_ref, po.status, po.triggered_at
+                FROM agrishield_parametric_payouts po
+                JOIN agrishield_parcels p ON po.parcel_id = p.parcel_id
+                JOIN agrishield_farmers f ON p.farmer_id = f.farmer_id
+                ORDER BY po.triggered_at DESC LIMIT 50;
+                """
+            )
+            return {"payouts": [dict(r) for r in cur.fetchall()]}

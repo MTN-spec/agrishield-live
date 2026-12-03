@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+.env
+*.docx
+generate_problem_statement_docx.py
