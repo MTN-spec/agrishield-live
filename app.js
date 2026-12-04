@@ -654,6 +654,90 @@
             });
         }
 
+        const modalOverlay = document.getElementById("ecocash-modal-overlay");
+        const receiptEl = document.getElementById("disburse-receipt");
+
+        function syncDisburseModal(p) {
+            if (!p) return;
+            const ha = Number(p.verified_hectares || 0);
+            const limitUsd = p.credit_limit_usd != null ? Number(p.credit_limit_usd) : (110 * ha);
+            const disbUsd = Number(p.disbursed_usd || 0);
+            const availUsd = Math.max(0, limitUsd - disbUsd);
+            const t = p.unlocked_tranche || 0;
+            const stageText =
+                t === 3 ? "Stage 3: Canopy Closure & Peak Yield ($450/ha)" :
+                t === 2 ? "Stage 2: Vegetative Growth & Top-Dressing ($260/ha)" :
+                t === 1 ? "Stage 1: Germination & Starter Establishment ($110/ha)" :
+                "Stage: Pending Telemetry";
+
+            document.getElementById("modal-recipient-info").innerHTML =
+                `<strong>Parcel:</strong> ${p.parcel_name || p.parcel_id} (${p.crop_type || "Crop"}, ${ha.toFixed(2)} ha)<br>` +
+                `<strong>Farmer:</strong> ${p.farmer_name || "Registered Farmer"} | <strong>EcoCash:</strong> ${p.ecocash_msisdn || "On file"}`;
+            document.getElementById("modal-parcel-name").textContent = `${p.parcel_name || p.parcel_id} (${p.crop_type || "Crop"})`;
+            document.getElementById("modal-stage-name").textContent = stageText;
+            document.getElementById("modal-score-tranche").textContent =
+                `Credit Score: ${p.agronomic_score != null ? p.agronomic_score + "/100" : "--"} | Tranche: ${t ? "T" + t : "--"}`;
+            document.getElementById("modal-limit-val").textContent = `$${limitUsd.toFixed(2)}`;
+            document.getElementById("modal-disbursed-val").textContent = `$${disbUsd.toFixed(2)}`;
+            document.getElementById("modal-avail-val").textContent = `$${availUsd.toFixed(2)}`;
+            const maxUsd = 450 * ha;
+            const upside = Math.max(0, maxUsd - limitUsd);
+            document.getElementById("modal-stage3-upside").textContent =
+                `Stage 3 Peak Potential ($450/ha): $${maxUsd.toFixed(2)} (+$${upside.toFixed(2)} remaining upside)`;
+        }
+
+        function openDisburseModal() {
+            if (!selectedParcelId || !selectedParcelObj) {
+                alert("Select a registered parcel first.");
+                return;
+            }
+            if (receiptEl) {
+                receiptEl.classList.add("hidden");
+                receiptEl.classList.remove("error");
+                receiptEl.textContent = "";
+            }
+            syncDisburseModal(selectedParcelObj);
+            if (modalOverlay) modalOverlay.classList.remove("hidden");
+            if (window.lucide) lucide.createIcons();
+        }
+
+        function closeDisburseModal() {
+            if (modalOverlay) modalOverlay.classList.add("hidden");
+        }
+
+        const openDisbBtn = document.getElementById("btn-open-disburse-modal");
+        if (openDisbBtn) openDisbBtn.addEventListener("click", openDisburseModal);
+
+        const closeDisbBtn = document.getElementById("btn-close-disburse-modal");
+        if (closeDisbBtn) closeDisbBtn.addEventListener("click", closeDisburseModal);
+
+        const cancelDisbBtn = document.getElementById("btn-cancel-disburse-modal");
+        if (cancelDisbBtn) cancelDisbBtn.addEventListener("click", closeDisburseModal);
+
+        if (modalOverlay) {
+            modalOverlay.addEventListener("click", (e) => {
+                if (e.target === modalOverlay) closeDisburseModal();
+            });
+        }
+        document.addEventListener("keydown", (e) => {
+            if (e.key === "Escape" && modalOverlay && !modalOverlay.classList.contains("hidden")) {
+                closeDisburseModal();
+            }
+        });
+
+        document.querySelectorAll(".ecocash-preset-btn").forEach(btn => {
+            btn.addEventListener("click", () => {
+                if (!selectedParcelObj) return;
+                const pct = parseFloat(btn.getAttribute("data-pct") || "1");
+                const ha = Number(selectedParcelObj.verified_hectares || 0);
+                const limitUsd = selectedParcelObj.credit_limit_usd != null ? Number(selectedParcelObj.credit_limit_usd) : (110 * ha);
+                const disbUsd = Number(selectedParcelObj.disbursed_usd || 0);
+                const availUsd = Math.max(0, limitUsd - disbUsd);
+                const amtInput = document.getElementById("d-amount");
+                if (amtInput) amtInput.value = (availUsd * pct).toFixed(2);
+            });
+        });
+
         const disbForm = document.getElementById("disburse-form");
         if (disbForm) {
             disbForm.addEventListener("submit", async (e) => {
@@ -670,10 +754,28 @@
                         body: JSON.stringify({ parcel_id: selectedParcelId, amount_usd: amt })
                     });
                     e.target.reset();
+                    if (selectedParcelObj) {
+                        selectedParcelObj.disbursed_usd = res.total_disbursed_usd != null
+                            ? res.total_disbursed_usd
+                            : Number(selectedParcelObj.disbursed_usd || 0) + Number(res.disbursed_now_usd || amt);
+                        syncDisburseModal(selectedParcelObj);
+                    }
                     await refreshParcels();
-                    alert(`EcoCash Tranche ${res.unlocked_tranche} Disbursed: $${res.disbursed_now_usd} to ${res.ecocash_msisdn} (Ref: ${res.ecocash_ref})`);
+                    if (receiptEl) {
+                        receiptEl.classList.remove("hidden", "error");
+                        receiptEl.innerHTML =
+                            `<strong>EcoCash Tranche ${res.unlocked_tranche} Disbursed</strong><br>` +
+                            `Amount: $${Number(res.disbursed_now_usd).toFixed(2)} | MSISDN: ${res.ecocash_msisdn}<br>` +
+                            `Reference: <code>${res.ecocash_ref}</code>`;
+                    }
                 } catch (err) {
-                    alert(err.message);
+                    if (receiptEl) {
+                        receiptEl.classList.remove("hidden");
+                        receiptEl.classList.add("error");
+                        receiptEl.textContent = err.message;
+                    } else {
+                        alert(err.message);
+                    }
                 }
             });
         }
