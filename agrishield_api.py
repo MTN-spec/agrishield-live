@@ -64,6 +64,7 @@ def ensure_schema():
     base_dir = Path(__file__).resolve().parent
     sql_path = base_dir / "schema_agrishield.sql"
     geojson_path = base_dir / "data" / "land_parcels_master.geojson"
+    zim_path = base_dir / "data" / "zimbabwe_farms_national.geojson"
     with get_db() as conn:
         with conn.cursor() as cur:
             if sql_path.exists():
@@ -103,6 +104,39 @@ def ensure_schema():
                             """,
                             rows,
                             template="(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326))",
+                        )
+            if zim_path.exists():
+                cur.execute("SELECT COUNT(*) AS c FROM agrishield_zimbabwe_farms;")
+                if cur.fetchone()["c"] == 0:
+                    zfc = json.loads(zim_path.read_text(encoding="utf-8"))
+                    zrows = []
+                    for feat in zfc.get("features", []):
+                        p = feat.get("properties", {})
+                        geom = feat.get("geometry")
+                        if not geom or p.get("ROW_ID") is None:
+                            continue
+                        zrows.append((
+                            int(p.get("ROW_ID")),
+                            p.get("NAME"),
+                            p.get("NAME_CFU"),
+                            p.get("MAP_SHEET"),
+                            p.get("PROVINCE"),
+                            p.get("DISTRICT"),
+                            p.get("STATUS"),
+                            float(p.get("AREA_HA") or 0.0),
+                            json.dumps(geom),
+                        ))
+                    if zrows:
+                        execute_values(
+                            cur,
+                            """
+                            INSERT INTO agrishield_zimbabwe_farms (
+                                row_id, farm_name, name_cfu, map_sheet, province, district, status, area_ha, geom
+                            ) VALUES %s
+                            ON CONFLICT (row_id) DO NOTHING;
+                            """,
+                            zrows,
+                            template="(%s, %s, %s, %s, %s, %s, %s, %s, ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326))",
                         )
         conn.commit()
 
@@ -600,6 +634,29 @@ def query_land_parcels(q: Optional[str] = None, limit: int = 1600):
             cur.execute(sql, params)
             rows = [dict(r) for r in cur.fetchall()]
             return {"total": len(rows), "land_parcels": rows}
+
+
+@app.get("/api/agrishield/zimbabwe-farms")
+def query_zimbabwe_farms(q: Optional[str] = None, limit: int = 3000):
+    """Query the 19,348 Zimbabwe national farms/land parcels from PostGIS."""
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            sql = """
+                SELECT
+                    row_id, farm_name, name_cfu, map_sheet, province, district, status,
+                    area_ha::float, ST_AsGeoJSON(geom)::json AS geometry
+                FROM agrishield_zimbabwe_farms
+            """
+            params: List[Any] = []
+            if q and q.strip():
+                sql += " WHERE farm_name ILIKE %s OR name_cfu ILIKE %s OR district ILIKE %s OR province ILIKE %s OR map_sheet ILIKE %s"
+                like = f"%{q.strip()}%"
+                params.extend([like, like, like, like, like])
+            sql += " ORDER BY row_id LIMIT %s;"
+            params.append(limit)
+            cur.execute(sql, params)
+            rows = [dict(r) for r in cur.fetchall()]
+            return {"total": len(rows), "zimbabwe_farms": rows}
 
 
 @app.get("/api/agrishield/payouts")

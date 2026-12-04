@@ -13,7 +13,7 @@
         return (saved && saved.trim()) ? saved.trim().replace(/\/+$/, "") : DEFAULT_API;
     }
 
-    let map, drawnItems, parcelLayerGroup, landBoundariesLayer, drawPolygonHandler;
+    let map, drawnItems, parcelLayerGroup, landBoundariesLayer, zimFarmsLayer, drawPolygonHandler;
     let baseLayers = {};
     let currentBasemapKey = "satellite";
     let drawnGeoJSON = null;
@@ -40,6 +40,8 @@
 
         drawnItems = new L.FeatureGroup();
         map.addLayer(drawnItems);
+        zimFarmsLayer = new L.FeatureGroup();
+        map.addLayer(zimFarmsLayer);
         landBoundariesLayer = new L.FeatureGroup();
         map.addLayer(landBoundariesLayer);
         parcelLayerGroup = new L.FeatureGroup();
@@ -49,12 +51,13 @@
         L.control.layers(
             {
                 "Satellite (Esri)": baseLayers.satellite,
-                "Topographic (OpenTopo)": baseLayers.topo,
-                "OpenStreetMap": baseLayers.osm,
+                "Topographic (Esri)": baseLayers.topo,
+                "OpenStreetMap (Voyager)": baseLayers.osm,
                 "Dark GIS": baseLayers.dark
             },
             {
-                "Master Land Parcels (1,503)": landBoundariesLayer,
+                "Zimbabwe Land Parcels (19,348)": zimFarmsLayer,
+                "Tobacco Farm Boundaries (1,503)": landBoundariesLayer,
                 "Registered Insured Parcels": parcelLayerGroup
             },
             { position: "topright", collapsed: true }
@@ -158,6 +161,13 @@
             chkMaster.addEventListener("change", () => {
                 if (chkMaster.checked) map.addLayer(landBoundariesLayer);
                 else map.removeLayer(landBoundariesLayer);
+            });
+        }
+        const chkZim = document.getElementById("toggle-zim-farms");
+        if (chkZim) {
+            chkZim.addEventListener("change", () => {
+                if (chkZim.checked) map.addLayer(zimFarmsLayer);
+                else map.removeLayer(zimFarmsLayer);
             });
         }
         const chkInsured = document.getElementById("toggle-insured-parcels");
@@ -505,7 +515,9 @@
             searchInput.addEventListener("keydown", async (e) => {
                 if (e.key === "Enter") {
                     e.preventDefault();
-                    await refreshLandBoundaries(searchInput.value.trim(), true);
+                    const q = searchInput.value.trim();
+                    await refreshLandBoundaries(q, true);
+                    await refreshZimFarms(q, true);
                 }
             });
         }
@@ -583,6 +595,80 @@
         }
     }
 
+    async function refreshZimFarms(query = "", flyToFirst = false) {
+        if (!zimFarmsLayer) return;
+        zimFarmsLayer.clearLayers();
+        let items = [];
+        try {
+            const qs = query ? `?q=${encodeURIComponent(query)}&limit=5000` : "?limit=20000";
+            const res = await apiFetch(`/api/agrishield/zimbabwe-farms${qs}`);
+            items = res.zimbabwe_farms || [];
+        } catch (e) {
+            let zfc = window.AGRISHIELD_ZIM_FARMS || null;
+            if (!zfc) {
+                try {
+                    const zRes = await fetch("data/zimbabwe_farms_national.geojson");
+                    if (zRes.ok) zfc = await zRes.json();
+                } catch (err2) {}
+            }
+            if (zfc) {
+                items = (zfc.features || [])
+                    .filter(f => !query || JSON.stringify(f.properties).toLowerCase().includes(query.toLowerCase()))
+                    .map(f => ({
+                        row_id: f.properties.ROW_ID,
+                        farm_name: f.properties.NAME,
+                        name_cfu: f.properties.NAME_CFU,
+                        map_sheet: f.properties.MAP_SHEET,
+                        province: f.properties.PROVINCE,
+                        district: f.properties.DISTRICT,
+                        status: f.properties.STATUS,
+                        area_ha: f.properties.AREA_HA,
+                        geometry: f.geometry
+                    }));
+            }
+        }
+
+        const canvasRenderer = L.canvas({ padding: 0.5 });
+        const fc = {
+            type: "FeatureCollection",
+            features: items.filter(f => f.geometry).map(f => ({
+                type: "Feature",
+                properties: f,
+                geometry: f.geometry
+            }))
+        };
+
+        const bulkLayer = L.geoJSON(fc, {
+            renderer: canvasRenderer,
+            style: { color: "#38bdf8", weight: 1, fillOpacity: 0.08 },
+            onEachFeature: (feature, layer) => {
+                const p = feature.properties;
+                const title = p.farm_name || p.name_cfu || `Farm #${p.row_id}`;
+                layer.bindPopup(
+                    `<strong>${title}</strong><br>` +
+                    `District: ${p.district || "-"} | Province: ${p.province || "-"}<br>` +
+                    `Map Sheet: ${p.map_sheet || "-"} | Area: ${p.area_ha ?? "-"} ha`
+                );
+                layer.on("click", () => {
+                    drawnGeoJSON = feature.geometry;
+                    document.getElementById("p-name").value = title;
+                    if (p.area_ha) document.getElementById("p-ha").value = Number(p.area_ha).toFixed(2);
+                    document.getElementById("p-geom-status").value = `Selected ${title} (${p.district || "ZW"})`;
+                    map.fitBounds(layer.getBounds(), { padding: [50, 50] });
+                    openPanel("fields");
+                });
+            }
+        }).addTo(zimFarmsLayer);
+
+        const zCountEl = document.getElementById("zim-farms-count");
+        if (zCountEl) zCountEl.textContent = String(items.length);
+
+        if (flyToFirst && query && items.length > 0) {
+            const firstBounds = bulkLayer.getBounds();
+            if (firstBounds.isValid()) map.fitBounds(firstBounds, { padding: [40, 40] });
+        }
+    }
+
     window.addEventListener("DOMContentLoaded", async () => {
         initMap();
         wireSidebarAndLayers();
@@ -591,6 +677,7 @@
         await refreshFarmers();
         await refreshParcels();
         await refreshLandBoundaries("", true);
+        await refreshZimFarms("", false);
         await refreshPayouts();
     });
 })();

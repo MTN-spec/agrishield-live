@@ -119,3 +119,19 @@ CREATE TABLE IF NOT EXISTS agrishield_land_parcels (
 );
 CREATE INDEX IF NOT EXISTS idx_agri_land_parcels_geom ON agrishield_land_parcels USING GIST (geom);
 CREATE INDEX IF NOT EXISTS idx_agri_land_parcels_grid ON agrishield_land_parcels (grid_ref);
+
+-- 9. ZIMBABWE NATIONAL LAND PARCELS (19,348 Farms Cadastre)
+CREATE TABLE IF NOT EXISTS agrishield_zimbabwe_farms (
+    row_id INTEGER PRIMARY KEY,
+    farm_name VARCHAR(200),
+    name_cfu VARCHAR(200),
+    map_sheet VARCHAR(150),
+    province VARCHAR(100),
+    district VARCHAR(100),
+    status VARCHAR(64),
+    area_ha NUMERIC(14, 4),
+    geom GEOMETRY(Geometry, 4326) NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_agri_zim_farms_geom ON agrishield_zimbabwe_farms USING GIST (geom);
+CREATE INDEX IF NOT EXISTS idx_agri_zim_farms_dist ON agrishield_zimbabwe_farms (district, province);

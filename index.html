@@ -329,7 +329,11 @@
                 <h4>GIS Vector Overlays</h4>
                 <label style="display:flex; align-items:center; gap:8px; font-size:12px; color:#e2e8f0; margin-bottom:8px; cursor:pointer;">
                     <input type="checkbox" id="toggle-master-parcels" checked />
-                    <span>Master Land Parcels (<span id="master-parcel-count">0</span>)</span>
+                    <span>Tobacco Farm Boundaries (<span id="master-parcel-count">0</span>)</span>
+                </label>
+                <label style="display:flex; align-items:center; gap:8px; font-size:12px; color:#e2e8f0; margin-bottom:8px; cursor:pointer;">
+                    <input type="checkbox" id="toggle-zim-farms" checked />
+                    <span>Zimbabwe Land Parcels (<span id="zim-farms-count">0</span>)</span>
                 </label>
                 <label style="display:flex; align-items:center; gap:8px; font-size:12px; color:#e2e8f0; cursor:pointer;">
                     <input type="checkbox" id="toggle-insured-parcels" checked />
@@ -467,7 +471,8 @@
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.js"></script>
     <script src="data/land_parcels_master.js"></script>
-    <script src="app.js?v=20261204_v2"></script>
+    <script src="data/zimbabwe_farms_national.js"></script>
+    <script src="app.js?v=20261204_v3"></script>
     <script>
         if (window.lucide) lucide.createIcons();
     </script>
