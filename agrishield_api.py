@@ -61,12 +61,42 @@ def get_db():
 def ensure_schema():
     if not DATABASE_URL:
         return
-    sql_path = Path(__file__).resolve().parent / "schema_agrishield.sql"
-    if sql_path.exists():
-        with get_db() as conn:
-            with conn.cursor() as cur:
+    base_dir = Path(__file__).resolve().parent
+    sql_path = base_dir / "schema_agrishield.sql"
+    geojson_path = base_dir / "data" / "farm_boundaries.geojson"
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            if sql_path.exists():
                 cur.execute(sql_path.read_text(encoding="utf-8"))
-            conn.commit()
+            if geojson_path.exists():
+                cur.execute("SELECT COUNT(*) AS c FROM agrishield_land_parcels;")
+                if cur.fetchone()["c"] == 0:
+                    fc = json.loads(geojson_path.read_text(encoding="utf-8"))
+                    for feat in fc.get("features", []):
+                        props = feat.get("properties", {})
+                        geom_str = json.dumps(feat.get("geometry"))
+                        cur.execute(
+                            """
+                            INSERT INTO agrishield_land_parcels (
+                                parcel_code, parcel_name, area_hectares, centroid_lat, centroid_lng, source_kmz, geom
+                            )
+                            SELECT
+                                %s, %s,
+                                ROUND((ST_Area(g::geography) / 10000.0)::numeric, 4),
+                                ROUND(ST_Y(ST_Centroid(g))::numeric, 6),
+                                ROUND(ST_X(ST_Centroid(g))::numeric, 6),
+                                %s, g
+                            FROM (SELECT ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326) AS g) sub
+                            ON CONFLICT (parcel_code) DO NOTHING;
+                            """,
+                            (
+                                props.get("parcel_code"),
+                                props.get("parcel_name"),
+                                props.get("source_kmz", "farm boundaries.kmz"),
+                                geom_str,
+                            ),
+                        )
+        conn.commit()
 
 
 # ============================================================================
@@ -537,6 +567,29 @@ def caimex_advise(req: CaimexAdviseRequest):
     }
     prompt = f"Question: {req.question}\n\nVerified PostGIS & RS Context:\n{json.dumps(context_payload, indent=2)}"
     return call_caimex_ai("CREDIT_AND_RISK_ADVISORY", req.parcel_id, prompt)
+
+
+@app.get("/api/agrishield/land-parcels")
+def query_land_parcels(q: Optional[str] = None):
+    """Query surveyed land parcels & farm boundaries from PostGIS (supports search by code/name)."""
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            sql = """
+                SELECT
+                    parcel_code, parcel_name, area_hectares::float,
+                    centroid_lat::float, centroid_lng::float, source_kmz,
+                    ST_AsGeoJSON(geom)::json AS geometry
+                FROM agrishield_land_parcels
+            """
+            params: List[Any] = []
+            if q and q.strip():
+                sql += " WHERE parcel_code ILIKE %s OR parcel_name ILIKE %s"
+                like = f"%{q.strip()}%"
+                params.extend([like, like])
+            sql += " ORDER BY parcel_code;"
+            cur.execute(sql, params)
+            rows = [dict(r) for r in cur.fetchall()]
+            return {"total": len(rows), "land_parcels": rows}
 
 
 @app.get("/api/agrishield/payouts")

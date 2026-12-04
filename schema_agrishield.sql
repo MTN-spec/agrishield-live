@@ -101,3 +101,16 @@ CREATE TABLE IF NOT EXISTS agrishield_caimex_logs (
     safety_status VARCHAR(64) NOT NULL DEFAULT 'VERIFIED_DUAL_INDEX',
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
+
+-- 8. SURVEYED LAND PARCELS & FARM BOUNDARIES (Ingested from KMZ / Cadastre)
+CREATE TABLE IF NOT EXISTS agrishield_land_parcels (
+    parcel_code VARCHAR(64) PRIMARY KEY,
+    parcel_name VARCHAR(150) NOT NULL,
+    area_hectares NUMERIC(12, 4) NOT NULL,
+    centroid_lat NUMERIC(9, 6) NOT NULL,
+    centroid_lng NUMERIC(9, 6) NOT NULL,
+    source_kmz VARCHAR(150),
+    geom GEOMETRY(Polygon, 4326) NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_agri_land_parcels_geom ON agrishield_land_parcels USING GIST (geom);

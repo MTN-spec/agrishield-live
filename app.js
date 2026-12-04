@@ -13,7 +13,7 @@
         return (saved && saved.trim()) ? saved.trim().replace(/\/+$/, "") : DEFAULT_API;
     }
 
-    let map, drawnItems, parcelLayerGroup, drawPolygonHandler;
+    let map, drawnItems, parcelLayerGroup, landBoundariesLayer, drawPolygonHandler;
     let drawnGeoJSON = null;
     let selectedParcelId = null;
 
@@ -25,6 +25,8 @@
 
         drawnItems = new L.FeatureGroup();
         map.addLayer(drawnItems);
+        landBoundariesLayer = new L.FeatureGroup();
+        map.addLayer(landBoundariesLayer);
         parcelLayerGroup = new L.FeatureGroup();
         map.addLayer(parcelLayerGroup);
 
@@ -439,6 +441,68 @@
                 out.textContent = `CAIMEX error: ${err.message}`;
             }
         });
+
+        const searchInput = document.getElementById("search-input");
+        if (searchInput) {
+            searchInput.addEventListener("keydown", async (e) => {
+                if (e.key === "Enter") {
+                    e.preventDefault();
+                    await refreshLandBoundaries(searchInput.value.trim(), true);
+                }
+            });
+        }
+    }
+
+    async function refreshLandBoundaries(query = "", flyToFirst = false) {
+        if (!landBoundariesLayer) return;
+        landBoundariesLayer.clearLayers();
+        let items = [];
+        try {
+            const qs = query ? `?q=${encodeURIComponent(query)}` : "";
+            const res = await apiFetch(`/api/agrishield/land-parcels${qs}`);
+            items = res.land_parcels || [];
+        } catch (e) {
+            try {
+                const fRes = await fetch("data/farm_boundaries.geojson");
+                if (fRes.ok) {
+                    const fc = await fRes.json();
+                    items = (fc.features || [])
+                        .filter(f => !query || JSON.stringify(f.properties).toLowerCase().includes(query.toLowerCase()))
+                        .map(f => ({
+                            parcel_code: f.properties.parcel_code,
+                            parcel_name: f.properties.parcel_name,
+                            area_hectares: null,
+                            geometry: f.geometry
+                        }));
+                }
+            } catch (err2) {}
+        }
+
+        const layers = [];
+        items.forEach(lp => {
+            if (!lp.geometry) return;
+            const lyr = L.geoJSON(lp.geometry, {
+                style: { color: "#f59e0b", weight: 2, dashArray: "4 4", fillOpacity: 0.12 }
+            }).addTo(landBoundariesLayer);
+            lyr.bindPopup(
+                `<strong>${lp.parcel_code}</strong><br>${lp.parcel_name}` +
+                (lp.area_hectares ? `<br>Area: ${lp.area_hectares} ha` : "")
+            );
+            lyr.on("click", () => {
+                drawnGeoJSON = lp.geometry;
+                document.getElementById("p-name").value = lp.parcel_name;
+                if (lp.area_hectares) document.getElementById("p-ha").value = lp.area_hectares;
+                document.getElementById("p-geom-status").value = `Selected ${lp.parcel_code} (${lp.parcel_name})`;
+                map.fitBounds(lyr.getBounds(), { padding: [50, 50] });
+                openPanel("fields");
+            });
+            layers.push(lyr);
+        });
+
+        if (flyToFirst && layers.length > 0) {
+            map.fitBounds(layers[0].getBounds(), { padding: [50, 50] });
+            layers[0].openPopup();
+        }
     }
 
     window.addEventListener("DOMContentLoaded", async () => {
@@ -448,6 +512,7 @@
         await refreshHealth();
         await refreshFarmers();
         await refreshParcels();
+        await refreshLandBoundaries("", true);
         await refreshPayouts();
     });
 })();
