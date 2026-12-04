@@ -23,6 +23,12 @@
     function initMap() {
         map = L.map("map", { zoomControl: false, preferCanvas: true }).setView([-18.34, 31.44], 9);
 
+        // Enforce strict GIS z-index stacking: Admin (410) < Zim Parcels (430) < Farm Boundaries (460) < Insured (480)
+        map.createPane("adminPane").style.zIndex = 410;
+        map.createPane("zimFarmsPane").style.zIndex = 430;
+        map.createPane("farmBoundariesPane").style.zIndex = 460;
+        map.createPane("insuredPane").style.zIndex = 480;
+
         baseLayers = {
             satellite: L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
                 attribution: "Esri World Imagery"
@@ -287,7 +293,8 @@
 
                 if (p.geometry) {
                     const layer = L.geoJSON(p.geometry, {
-                        style: { color: p.parcel_id === selectedParcelId ? "#38bdf8" : "#10b981", weight: 2.5, fillOpacity: 0.22 }
+                        pane: "insuredPane",
+                        style: { color: p.parcel_id === selectedParcelId ? "#38bdf8" : "#10b981", weight: 2.5, fillOpacity: 0.25 }
                     }).addTo(parcelLayerGroup);
                     layer.on("click", () => selectParcel(p));
                 }
@@ -560,13 +567,14 @@
             }
         }
 
-        const canvasRenderer = L.canvas({ padding: 0.5 });
+        const canvasRenderer = L.canvas({ padding: 0.5, pane: "farmBoundariesPane" });
         const layers = [];
         items.forEach(lp => {
             if (!lp.geometry) return;
             const lyr = L.geoJSON(lp.geometry, {
+                pane: "farmBoundariesPane",
                 renderer: canvasRenderer,
-                style: { color: "#fbbf24", weight: 2, fillOpacity: 0.22 }
+                style: { color: "#fbbf24", weight: 2.2, fillOpacity: 0.24 }
             }).addTo(landBoundariesLayer);
             lyr.bindPopup(
                 `<strong>${lp.parcel_uid}</strong><br>` +
@@ -633,7 +641,7 @@
             }
         }
 
-        const canvasRenderer = L.canvas({ padding: 0.5 });
+        const canvasRenderer = L.canvas({ padding: 0.5, pane: "zimFarmsPane" });
         const fc = {
             type: "FeatureCollection",
             features: items.filter(f => f.geometry).map(f => ({
@@ -644,6 +652,7 @@
         };
 
         const bulkLayer = L.geoJSON(fc, {
+            pane: "zimFarmsPane",
             renderer: canvasRenderer,
             style: { color: "#38bdf8", weight: 1, fillOpacity: 0.08 },
             onEachFeature: (feature, layer) => {
@@ -675,16 +684,18 @@
     }
 
     function loadAdminBoundaries() {
-        const canvasRenderer = L.canvas({ padding: 0.5 });
+        const canvasRenderer = L.canvas({ padding: 0.5, pane: "adminPane" });
 
         if (window.AGRISHIELD_ZIM_BOUNDARY && zimBoundaryLayer) {
             L.geoJSON(window.AGRISHIELD_ZIM_BOUNDARY, {
+                pane: "adminPane",
                 renderer: canvasRenderer,
                 style: { color: "#ffffff", weight: 2.8, fillOpacity: 0.0, interactive: false }
             }).addTo(zimBoundaryLayer);
         }
         if (window.AGRISHIELD_ZIM_PROVINCES && zimProvincesLayer) {
             L.geoJSON(window.AGRISHIELD_ZIM_PROVINCES, {
+                pane: "adminPane",
                 renderer: canvasRenderer,
                 style: { color: "#a78bfa", weight: 2, dashArray: "6 4", fillOpacity: 0.03 },
                 onEachFeature: (f, l) => {
@@ -695,6 +706,7 @@
         }
         if (window.AGRISHIELD_ZIM_DISTRICTS && zimDistrictsLayer) {
             L.geoJSON(window.AGRISHIELD_ZIM_DISTRICTS, {
+                pane: "adminPane",
                 renderer: canvasRenderer,
                 style: { color: "#94a3b8", weight: 1.4, dashArray: "3 3", fillOpacity: 0.02 },
                 onEachFeature: (f, l) => {
@@ -705,6 +717,7 @@
         }
         if (window.AGRISHIELD_ZIM_WARDS && zimWardsLayer) {
             L.geoJSON(window.AGRISHIELD_ZIM_WARDS, {
+                pane: "adminPane",
                 renderer: canvasRenderer,
                 style: { color: "#34d399", weight: 0.9, fillOpacity: 0.02 },
                 onEachFeature: (f, l) => {
