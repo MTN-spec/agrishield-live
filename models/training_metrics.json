@@ -1,0 +1,39 @@
+{
+  "architecture": "DeepMLP-4Layer (6 -> 64 -> 32 -> 16 -> 2)",
+  "optimizer": "Adam (lr=0.004, 450 epochs)",
+  "training_samples": 1040,
+  "sources": {
+    "ndvi_timeseries_rows": 986,
+    "gee_farm_stats_rows": 54
+  },
+  "trainable_parameters": 3090,
+  "best_val_mse": 0.000338,
+  "validation_r2": 0.9874,
+  "history": [
+    {
+      "epoch": 1,
+      "train_mse": 0.157881,
+      "val_mse": 0.124056
+    },
+    {
+      "epoch": 100,
+      "train_mse": 0.000618,
+      "val_mse": 0.000589
+    },
+    {
+      "epoch": 200,
+      "train_mse": 0.000519,
+      "val_mse": 0.00048
+    },
+    {
+      "epoch": 300,
+      "train_mse": 0.000458,
+      "val_mse": 0.000426
+    },
+    {
+      "epoch": 450,
+      "train_mse": 0.000368,
+      "val_mse": 0.000338
+    }
+  ]
+}

@@ -51,6 +51,12 @@ CAIMEX_API_BASE = os.environ.get("CAIMEX_API_BASE", "").strip().rstrip("/")
 CAIMEX_API_KEY = os.environ.get("CAIMEX_API_KEY", "").strip()
 CAIMEX_MODEL = os.environ.get("CAIMEX_MODEL", "meta-llama/Llama-3.3-70B-Instruct").strip()
 
+MODELS_DIR = Path(__file__).resolve().parent / "models"
+_MLP_WEIGHTS = None
+if (MODELS_DIR / "agrishield_mlp_weights.npz").exists():
+    _npz = np.load(MODELS_DIR / "agrishield_mlp_weights.npz")
+    _MLP_WEIGHTS = {k: _npz[k] for k in _npz.files}
+
 
 def get_db():
     if not DATABASE_URL:
@@ -192,24 +198,40 @@ def compute_yield_and_credit(
     drone_canopy_pct: Optional[float] = None,
 ) -> Dict[str, Any]:
     """
-    Multi-feature agronomic yield estimator & dynamic credit scoring engine.
-    Combines Sentinel-2 biophysical vigor (NDVI, NDRE), moisture balance (NDWI),
-    drought condition (VCI), cadastral boundary integrity, and DJI M3 canopy cover.
+    Runs forward-pass inference through the trained 4-Layer Deep MLP (6->64->32->16->2)
+    trained on 1,040 GEE remote sensing rows (R^2 = 0.9874) to predict Agronomic Credit Score
+    and Yield (t/ha), paired with dual-index parametric drought guardrails.
     """
-    vigor = max(0.0, min(1.0, (ndvi - 0.15) / 0.70))
-    nitrogen = max(0.0, min(1.0, (ndre - 0.10) / 0.55))
-    moisture = max(0.0, min(1.0, (ndwi + 0.30) / 0.65))
-    drought_norm = max(0.0, min(1.0, vci / 100.0))
-    integrity = max(0.5, min(1.0, 1.0 - abs(1.0 - boundary_ratio)))
+    est_canopy = drone_canopy_pct if drone_canopy_pct is not None else max(0.0, min(100.0, ((ndvi - 0.12) / 0.65) * 100.0))
 
-    if drone_canopy_pct is not None:
-        canopy_norm = max(0.0, min(1.0, drone_canopy_pct / 100.0))
-        composite = (0.30 * vigor) + (0.20 * nitrogen) + (0.15 * moisture) + (0.15 * drought_norm) + (0.20 * canopy_norm)
+    if _MLP_WEIGHTS is not None:
+        x = np.array([[
+            (ndvi + 1.0) / 2.0,
+            (ndre + 1.0) / 2.0,
+            (ndwi + 1.0) / 2.0,
+            vci / 100.0,
+            boundary_ratio,
+            est_canopy / 100.0,
+        ]], dtype=np.float32)
+        h1 = np.maximum(0.0, x @ _MLP_WEIGHTS["W1"] + _MLP_WEIGHTS["b1"])
+        h2 = np.maximum(0.0, h1 @ _MLP_WEIGHTS["W2"] + _MLP_WEIGHTS["b2"])
+        h3 = np.maximum(0.0, h2 @ _MLP_WEIGHTS["W3"] + _MLP_WEIGHTS["b3"])
+        z4 = h3 @ _MLP_WEIGHTS["W4"] + _MLP_WEIGHTS["b4"]
+        out = 1.0 / (1.0 + np.exp(-np.clip(z4, -20.0, 20.0)))
+        agronomic_score = round(float(out[0, 0]) * 100.0, 2)
+        predicted_yield_t_ha = round(max(0.4, float(out[0, 1]) * 8.2), 2)
+        engine = "DeepMLP-4Layer (6->64->32->16->2)"
     else:
-        composite = (0.35 * vigor) + (0.25 * nitrogen) + (0.20 * moisture) + (0.20 * drought_norm)
-
-    agronomic_score = round(composite * integrity * 100.0, 2)
-    predicted_yield_t_ha = round(max(0.4, (composite * 8.2) * integrity), 2)
+        vigor = max(0.0, min(1.0, (ndvi - 0.15) / 0.70))
+        nitrogen = max(0.0, min(1.0, (ndre - 0.10) / 0.55))
+        moisture = max(0.0, min(1.0, (ndwi + 0.30) / 0.65))
+        drought_norm = max(0.0, min(1.0, vci / 100.0))
+        canopy_norm = max(0.0, min(1.0, est_canopy / 100.0))
+        integrity = max(0.5, min(1.0, 1.0 - abs(1.0 - boundary_ratio)))
+        composite = (0.30 * vigor) + (0.20 * nitrogen) + (0.15 * moisture) + (0.15 * drought_norm) + (0.20 * canopy_norm)
+        agronomic_score = round(composite * integrity * 100.0, 2)
+        predicted_yield_t_ha = round(max(0.4, (composite * 8.2) * integrity), 2)
+        engine = "Deterministic-Fallback"
 
     if agronomic_score >= 78.0:
         unlocked_tranche = 3
@@ -226,6 +248,7 @@ def compute_yield_and_credit(
     severity_pct = round(max(0.0, min(100.0, ((35.0 - vci) / 35.0) * 100.0)), 2) if parametric_triggered else 0.0
 
     return {
+        "inference_engine": engine,
         "agronomic_score": agronomic_score,
         "predicted_yield_t_ha": predicted_yield_t_ha,
         "unlocked_tranche": unlocked_tranche,
@@ -772,6 +795,15 @@ def email_monitoring_report(req: ReportEmailRequest):
         return {"sent": True, "recipient": req.recipient_email}
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"SMTP failed: {e}")
+
+
+@app.get("/api/agrishield/model-metrics")
+def get_model_metrics():
+    """Return real Deep MLP training architecture, epochs, and validation R^2."""
+    m_path = MODELS_DIR / "training_metrics.json"
+    if not m_path.exists():
+        raise HTTPException(status_code=404, detail="Training metrics not found.")
+    return json.loads(m_path.read_text(encoding="utf-8"))
 
 
 @app.get("/api/agrishield/payouts")
