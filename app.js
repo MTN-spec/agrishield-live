@@ -358,6 +358,13 @@
         document.getElementById("m-yield").textContent = p.predicted_yield_t_ha != null ? `${p.predicted_yield_t_ha} t/ha` : "--";
         document.getElementById("m-tranche").textContent = p.unlocked_tranche != null ? `Tranche ${p.unlocked_tranche}` : "--";
         document.getElementById("m-limit").textContent = p.credit_limit_usd != null ? `$${p.credit_limit_usd}` : "--";
+        const disbEl = document.getElementById("m-disbursed-lbl");
+        if (disbEl) {
+            const disb = p.disbursed_usd != null ? p.disbursed_usd : 0;
+            const avail = p.credit_limit_usd != null ? Math.max(0, p.credit_limit_usd - disb).toFixed(2) : "--";
+            disbEl.textContent = `Disbursed: $${Number(disb).toFixed(2)} | Available: $${avail}`;
+        }
+        refreshParcelHistory(p.parcel_id);
 
         document.getElementById("active-score-bar").style.width = score != null ? `${score}%` : "0%";
         document.getElementById("active-score-pill").textContent = score != null ? `Score ${score}/100` : "Awaiting Telemetry";
@@ -583,6 +590,30 @@
                 window.AgriShieldReport.shareEmail(target, lastTelemetry, apiFetch);
             });
         }
+
+        const disbForm = document.getElementById("disburse-form");
+        if (disbForm) {
+            disbForm.addEventListener("submit", async (e) => {
+                e.preventDefault();
+                if (!selectedParcelId) {
+                    alert("Select a registered parcel first.");
+                    return;
+                }
+                try {
+                    const amt = parseFloat(document.getElementById("d-amount").value);
+                    const res = await apiFetch("/api/agrishield/disburse", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ parcel_id: selectedParcelId, amount_usd: amt })
+                    });
+                    e.target.reset();
+                    await refreshParcels();
+                    alert(`EcoCash Tranche ${res.unlocked_tranche} Disbursed: $${res.disbursed_now_usd} to ${res.ecocash_msisdn} (Ref: ${res.ecocash_ref})`);
+                } catch (err) {
+                    alert(err.message);
+                }
+            });
+        }
     }
 
     async function refreshLandBoundaries(query = "", flyToFirst = false) {
@@ -731,6 +762,34 @@
             const firstBounds = bulkLayer.getBounds();
             if (firstBounds.isValid()) map.fitBounds(firstBounds, { padding: [40, 40] });
         }
+    }
+
+    async function refreshParcelHistory(parcelId) {
+        const svg = document.getElementById("parcel-trend-svg");
+        const auditBox = document.getElementById("caimex-audit-list");
+        try {
+            const data = await apiFetch(`/api/agrishield/parcel-history/${parcelId}`);
+            const obs = data.observations || [];
+            if (svg) {
+                if (!obs.length) {
+                    svg.innerHTML = `<text x="160" y="48" fill="#64748b" font-size="11" text-anchor="middle">Ingest telemetry to plot NDVI &amp; VCI trend</text>`;
+                } else {
+                    const n = obs.length;
+                    const xStep = n > 1 ? 290 / (n - 1) : 0;
+                    const ndviPts = obs.map((o, i) => `${15 + i * xStep},${80 - Math.max(0, Math.min(1, o.ndvi)) * 65}`).join(" ");
+                    const vciPts = obs.map((o, i) => `${15 + i * xStep},${80 - Math.max(0, Math.min(100, o.vci)) * 0.65}`).join(" ");
+                    svg.innerHTML =
+                        `<polyline fill="none" stroke="#10b981" stroke-width="2" points="${ndviPts}" />` +
+                        `<polyline fill="none" stroke="#38bdf8" stroke-width="2" stroke-dasharray="4 2" points="${vciPts}" />`;
+                }
+            }
+            if (auditBox) {
+                const logs = data.caimex_logs || [];
+                auditBox.textContent = logs.length
+                    ? logs.map(l => `${l.created_at.slice(0, 19)} | ${l.model_name} | ${l.safety_status}`).join("\n")
+                    : "No CAIMEX prompt audits recorded for this parcel yet.";
+            }
+        } catch (e) {}
     }
 
     function loadAdminBoundaries() {

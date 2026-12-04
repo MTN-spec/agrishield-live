@@ -611,6 +611,88 @@ def caimex_advise(req: CaimexAdviseRequest):
     return call_caimex_ai("CREDIT_AND_RISK_ADVISORY", req.parcel_id, prompt)
 
 
+@app.post("/api/agrishield/disburse")
+def disburse_tranche(req: TrancheDisburseRequest):
+    """Progressive EcoCash loan disbursement gated by live Agronomic Credit Limit."""
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT l.score_id::text, l.agronomic_score::float, l.unlocked_tranche,
+                       l.credit_limit_usd::float, l.disbursed_usd::float,
+                       f.ecocash_msisdn, f.full_name, p.parcel_name
+                FROM agrishield_credit_ledger l
+                JOIN agrishield_parcels p ON l.parcel_id = p.parcel_id
+                JOIN agrishield_farmers f ON p.farmer_id = f.farmer_id
+                WHERE l.parcel_id = %s::uuid
+                ORDER BY l.computed_at DESC
+                LIMIT 1;
+                """,
+                (req.parcel_id,),
+            )
+            ledger = cur.fetchone()
+            if not ledger:
+                raise HTTPException(status_code=400, detail="Run satellite telemetry scoring before requesting a loan tranche.")
+
+            available = round(ledger["credit_limit_usd"] - ledger["disbursed_usd"], 2)
+            if req.amount_usd > available:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Debt-cap guardrail: Requested ${req.amount_usd:.2f} exceeds available Tranche {ledger['unlocked_tranche']} credit (${available:.2f}).",
+                )
+
+            new_disbursed = round(ledger["disbursed_usd"] + req.amount_usd, 2)
+            tx_ref = f"ECO-LN-{secrets.token_hex(4).upper()}"
+            cur.execute(
+                """
+                UPDATE agrishield_credit_ledger
+                SET disbursed_usd = %s, ecocash_tx_ref = %s
+                WHERE score_id = %s::uuid;
+                """,
+                (new_disbursed, tx_ref, ledger["score_id"]),
+            )
+        conn.commit()
+    return {
+        "success": True,
+        "ecocash_ref": tx_ref,
+        "ecocash_msisdn": ledger["ecocash_msisdn"],
+        "disbursed_now_usd": req.amount_usd,
+        "total_disbursed_usd": new_disbursed,
+        "remaining_limit_usd": round(ledger["credit_limit_usd"] - new_disbursed, 2),
+        "unlocked_tranche": ledger["unlocked_tranche"],
+    }
+
+
+@app.get("/api/agrishield/parcel-history/{parcel_id}")
+def get_parcel_history(parcel_id: str):
+    """Return spectral time-series observations and CAIMEX responsible-AI audit logs for a parcel."""
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT source, ndvi::float, ndre::float, ndwi::float, vci::float, observed_at
+                FROM agrishield_observations
+                WHERE parcel_id = %s::uuid
+                ORDER BY observed_at ASC
+                LIMIT 30;
+                """,
+                (parcel_id,),
+            )
+            observations = [dict(r) for r in cur.fetchall()]
+            cur.execute(
+                """
+                SELECT log_id::text, task_type, model_name, safety_status, created_at
+                FROM agrishield_caimex_logs
+                WHERE parcel_id = %s::uuid
+                ORDER BY created_at DESC
+                LIMIT 15;
+                """,
+                (parcel_id,),
+            )
+            caimex_logs = [dict(r) for r in cur.fetchall()]
+    return {"observations": observations, "caimex_logs": caimex_logs}
+
+
 @app.get("/api/agrishield/land-parcels")
 def query_land_parcels(q: Optional[str] = None, limit: int = 1600):
     """Query surveyed 1,503 master land parcels from PostGIS by PARCEL_UID, GRID_REF, crop, or status."""
