@@ -26,11 +26,11 @@
             satellite: L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
                 attribution: "Esri World Imagery"
             }),
-            topo: L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", {
-                attribution: "OpenTopoMap"
+            topo: L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}", {
+                attribution: "Esri World Topo"
             }),
-            osm: L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-                attribution: "OpenStreetMap"
+            osm: L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
+                attribution: "CartoDB Voyager (OSM)"
             }),
             dark: L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
                 attribution: "CartoDB Dark Matter"
@@ -520,24 +520,27 @@
             const res = await apiFetch(`/api/agrishield/land-parcels${qs}`);
             items = res.land_parcels || [];
         } catch (e) {
-            try {
-                const fRes = await fetch("data/land_parcels_master.geojson");
-                if (fRes.ok) {
-                    const fc = await fRes.json();
-                    items = (fc.features || [])
-                        .filter(f => !query || JSON.stringify(f.properties).toLowerCase().includes(query.toLowerCase()))
-                        .map(f => ({
-                            parcel_uid: f.properties.PARCEL_UID,
-                            grid_ref: f.properties.GRID_REF,
-                            area_ha: f.properties.AREA_HA,
-                            perim_m: f.properties.PERIM_M,
-                            season: f.properties.SEASON,
-                            crop_type: f.properties.CROP_TYPE,
-                            status: f.properties.STATUS,
-                            geometry: f.geometry
-                        }));
-                }
-            } catch (err2) {}
+            let fc = window.AGRISHIELD_MASTER_PARCELS || null;
+            if (!fc) {
+                try {
+                    const fRes = await fetch("data/land_parcels_master.geojson");
+                    if (fRes.ok) fc = await fRes.json();
+                } catch (err2) {}
+            }
+            if (fc) {
+                items = (fc.features || [])
+                    .filter(f => !query || JSON.stringify(f.properties).toLowerCase().includes(query.toLowerCase()))
+                    .map(f => ({
+                        parcel_uid: f.properties.PARCEL_UID,
+                        grid_ref: f.properties.GRID_REF,
+                        area_ha: f.properties.AREA_HA,
+                        perim_m: f.properties.PERIM_M,
+                        season: f.properties.SEASON,
+                        crop_type: f.properties.CROP_TYPE,
+                        status: f.properties.STATUS,
+                        geometry: f.geometry
+                    }));
+            }
         }
 
         const canvasRenderer = L.canvas({ padding: 0.5 });

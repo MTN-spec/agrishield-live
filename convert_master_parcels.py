@@ -19,8 +19,10 @@ def main():
     gdf["geometry"] = gdf["geometry"].simplify(0.00001, preserve_topology=True)
 
     gdf.to_file(OUT_PATH, driver="GeoJSON")
+    js_path = OUT_PATH.with_suffix(".js")
+    js_path.write_text("window.AGRISHIELD_MASTER_PARCELS = " + OUT_PATH.read_text(encoding="utf-8") + ";\n", encoding="utf-8")
     size_mb = OUT_PATH.stat().st_size / (1024 * 1024)
-    print(f"Exported {len(gdf)} land parcels to {OUT_PATH} ({size_mb:.2f} MB)")
+    print(f"Exported {len(gdf)} land parcels to {OUT_PATH} and {js_path.name} ({size_mb:.2f} MB)")
     print(f"Bounds: {gdf.total_bounds}")
 
 
