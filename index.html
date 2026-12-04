@@ -407,6 +407,25 @@
 
         <!-- TAB 3: DYNAMIC CREDIT SCORE & TRANCHES -->
         <div class="panel-content hidden" id="panel-credit">
+            <div class="agri-form-card" style="border-color: rgba(16,185,129,0.35);">
+                <h4>Farming Stage &amp; Potential Funding Ladder</h4>
+                <div id="m-stage-lbl" style="font-size:12px; font-weight:700; color:#34d399; margin-bottom:8px;">Stage: Select a parcel</div>
+                <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px; font-size:10.5px; text-align:center;">
+                    <div id="ladder-t1" style="padding:7px 4px; border-radius:6px; background:#070f1c; border:1px solid rgba(148,163,184,0.2);">
+                        <div style="color:#94a3b8;">Stage 1 (Starter)</div>
+                        <strong id="ladder-t1-amt" style="color:#f8fafc;">$110/ha</strong>
+                    </div>
+                    <div id="ladder-t2" style="padding:7px 4px; border-radius:6px; background:#070f1c; border:1px solid rgba(148,163,184,0.2);">
+                        <div style="color:#94a3b8;">Stage 2 (Score 58+)</div>
+                        <strong id="ladder-t2-amt" style="color:#38bdf8;">$260/ha</strong>
+                    </div>
+                    <div id="ladder-t3" style="padding:7px 4px; border-radius:6px; background:#070f1c; border:1px solid rgba(148,163,184,0.2);">
+                        <div style="color:#94a3b8;">Stage 3 (Score 78+)</div>
+                        <strong id="ladder-t3-amt" style="color:#10b981;">$450/ha</strong>
+                    </div>
+                </div>
+                <div id="m-potential-lbl" style="font-size:11px; color:#cbd5e1; margin-top:8px;">Potential Max Funding: --</div>
+            </div>
             <div class="analytics-cards" style="margin-bottom: 12px;">
                 <div class="analytics-card"><span class="analytics-label">Credit Score</span><span class="analytics-value" id="m-score">--</span></div>
                 <div class="analytics-card"><span class="analytics-label">Predicted Yield</span><span class="analytics-value" id="m-yield">--</span></div>

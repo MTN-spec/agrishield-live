@@ -236,12 +236,15 @@ def compute_yield_and_credit(
     if agronomic_score >= 78.0:
         unlocked_tranche = 3
         credit_limit_per_ha = 450.0
+        farming_stage = "Stage 3: Canopy Closure & Reproductive Peak"
     elif agronomic_score >= 58.0:
         unlocked_tranche = 2
         credit_limit_per_ha = 260.0
+        farming_stage = "Stage 2: Vegetative Growth & Top-Dressing"
     else:
         unlocked_tranche = 1
         credit_limit_per_ha = 110.0
+        farming_stage = "Stage 1: Germination & Starter Establishment"
 
     # Dual-index parametric drought guardrail: prevents false triggers on single noisy band
     parametric_triggered = (vci < 35.0) and (ndwi < -0.15)
@@ -249,10 +252,12 @@ def compute_yield_and_credit(
 
     return {
         "inference_engine": engine,
+        "farming_stage": farming_stage,
         "agronomic_score": agronomic_score,
         "predicted_yield_t_ha": predicted_yield_t_ha,
         "unlocked_tranche": unlocked_tranche,
         "credit_limit_per_ha": credit_limit_per_ha,
+        "potential_max_per_ha": 450.0,
         "parametric_triggered": parametric_triggered,
         "severity_pct": severity_pct,
     }

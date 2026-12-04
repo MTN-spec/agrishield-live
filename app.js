@@ -360,6 +360,33 @@
         document.getElementById("m-yield").textContent = p.predicted_yield_t_ha != null ? `${p.predicted_yield_t_ha} t/ha` : "--";
         document.getElementById("m-tranche").textContent = p.unlocked_tranche != null ? `Tranche ${p.unlocked_tranche}` : "--";
         document.getElementById("m-limit").textContent = p.credit_limit_usd != null ? `$${p.credit_limit_usd}` : "--";
+
+        const ha = Number(p.verified_hectares || p.area_ha || 0);
+        const stageLbl = document.getElementById("m-stage-lbl");
+        const potLbl = document.getElementById("m-potential-lbl");
+        const t = p.unlocked_tranche || 0;
+        if (stageLbl) {
+            stageLbl.textContent =
+                t === 3 ? "Stage 3: Canopy Closure & Peak Yield (Max Tranche Unlocked)" :
+                t === 2 ? "Stage 2: Vegetative Growth & Top-Dressing" :
+                t === 1 ? "Stage 1: Germination & Starter Establishment" :
+                "Stage: Pending Telemetry";
+        }
+        if (ha > 0) {
+            document.getElementById("ladder-t1-amt").textContent = `$${(110 * ha).toFixed(0)}`;
+            document.getElementById("ladder-t2-amt").textContent = `$${(260 * ha).toFixed(0)}`;
+            document.getElementById("ladder-t3-amt").textContent = `$${(450 * ha).toFixed(0)}`;
+            if (potLbl) {
+                const maxUsd = 450 * ha;
+                const curUsd = p.credit_limit_usd != null ? p.credit_limit_usd : (110 * ha);
+                const nextGain = Math.max(0, maxUsd - curUsd);
+                potLbl.textContent = `Current Unlocked: $${curUsd.toFixed(0)} | Potential at Stage 3: $${maxUsd.toFixed(0)} (+$${nextGain.toFixed(0)} upside)`;
+            }
+        }
+        [1, 2, 3].forEach(n => {
+            const box = document.getElementById(`ladder-t${n}`);
+            if (box) box.style.borderColor = t >= n ? "#10b981" : "rgba(148,163,184,0.2)";
+        });
         const disbEl = document.getElementById("m-disbursed-lbl");
         if (disbEl) {
             const disb = p.disbursed_usd != null ? p.disbursed_usd : 0;
