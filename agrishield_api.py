@@ -659,6 +659,39 @@ def query_zimbabwe_farms(q: Optional[str] = None, limit: int = 3000):
             return {"total": len(rows), "zimbabwe_farms": rows}
 
 
+class ReportEmailRequest(BaseModel):
+    recipient_email: str = Field(..., min_length=5, max_length=150)
+    subject: str = Field(..., min_length=3, max_length=250)
+    body: str = Field(..., min_length=10, max_length=5000)
+
+
+@app.post("/api/agrishield/report/email")
+def email_monitoring_report(req: ReportEmailRequest):
+    import smtplib
+    from email.message import EmailMessage
+
+    smtp_host = os.environ.get("SMTP_HOST", "smtp.gmail.com").strip()
+    smtp_port = int(os.environ.get("SMTP_PORT", "587"))
+    smtp_user = os.environ.get("SMTP_USER", "").strip()
+    smtp_pass = os.environ.get("SMTP_PASS", "").strip()
+    if not smtp_user or not smtp_pass:
+        return {"sent": False, "reason": "SMTP not configured"}
+
+    try:
+        msg = EmailMessage()
+        msg["Subject"] = req.subject
+        msg["From"] = f"AgriShield Monitoring <{smtp_user}>"
+        msg["To"] = req.recipient_email
+        msg.set_content(req.body)
+        with smtplib.SMTP(smtp_host, smtp_port, timeout=12) as srv:
+            srv.starttls()
+            srv.login(smtp_user, smtp_pass)
+            srv.send_message(msg)
+        return {"sent": True, "recipient": req.recipient_email}
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"SMTP failed: {e}")
+
+
 @app.get("/api/agrishield/payouts")
 def list_payouts():
     with get_db() as conn:

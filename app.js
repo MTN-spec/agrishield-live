@@ -19,6 +19,9 @@
     let currentBasemapKey = "satellite";
     let drawnGeoJSON = null;
     let selectedParcelId = null;
+    let selectedParcelObj = null;
+    let lastTelemetry = { ndvi: null, ndre: null, ndwi: null, vci: null };
+    let activeCropFilter = "ALL";
 
     function initMap() {
         map = L.map("map", { zoomControl: false, preferCanvas: true }).setView([-18.34, 31.44], 9);
@@ -272,7 +275,9 @@
         parcelLayerGroup.clearLayers();
         try {
             const data = await apiFetch("/api/agrishield/parcels");
-            const parcels = data.parcels || [];
+            const parcels = (data.parcels || []).filter(p =>
+                activeCropFilter === "ALL" || String(p.crop_type || "").toLowerCase().includes(activeCropFilter.toLowerCase())
+            );
             const totalHa = parcels.reduce((acc, p) => acc + (p.verified_hectares || 0), 0);
             document.getElementById("a-ha").textContent = `${totalHa.toFixed(2)} ha`;
 
@@ -343,6 +348,7 @@
 
     function selectParcel(p) {
         selectedParcelId = p.parcel_id;
+        selectedParcelObj = p;
         document.getElementById("selected-parcel-lbl").textContent =
             `Active: ${p.parcel_name} (${p.farmer_name}) — ${p.verified_hectares} ha (Ratio: ${p.boundary_ratio})`;
         document.getElementById("active-district-lbl").textContent = p.district || "Zimbabwe";
@@ -452,6 +458,7 @@
                 document.getElementById("idx-ndre-val").textContent = ndre.toFixed(2);
                 document.getElementById("idx-ndwi-val").textContent = ndwi.toFixed(2);
                 document.getElementById("idx-vci-val").textContent = `${vci}%`;
+                lastTelemetry = { ndvi, ndre, ndwi, vci };
 
                 await refreshParcels();
                 await refreshPayouts();
@@ -531,6 +538,49 @@
                     await refreshLandBoundaries(q, true);
                     await refreshZimFarms(q, true);
                 }
+            });
+        }
+
+        document.querySelectorAll("#crop-filter-strip .filter-chip").forEach(chip => {
+            chip.addEventListener("click", () => {
+                document.querySelectorAll("#crop-filter-strip .filter-chip").forEach(c => c.classList.remove("active"));
+                chip.classList.add("active");
+                activeCropFilter = chip.getAttribute("data-crop") || "ALL";
+                refreshParcels();
+            });
+        });
+
+        const pdfBtn = document.getElementById("btn-download-arcgis-pdf");
+        if (pdfBtn) {
+            pdfBtn.addEventListener("click", () => {
+                const target = selectedParcelObj || (drawnGeoJSON ? {
+                    parcel_name: document.getElementById("p-name").value || "Selected Farm Parcel",
+                    crop_type: document.getElementById("p-crop").value || "Tobacco",
+                    verified_hectares: document.getElementById("p-ha").value || "--",
+                    geometry: drawnGeoJSON
+                } : null);
+                if (!target) {
+                    alert("Select a monitored farm parcel or boundary on the map first.");
+                    return;
+                }
+                window.AgriShieldReport.downloadPDF(target, lastTelemetry);
+            });
+        }
+
+        const emailBtn = document.getElementById("btn-share-email-report");
+        if (emailBtn) {
+            emailBtn.addEventListener("click", () => {
+                const target = selectedParcelObj || (drawnGeoJSON ? {
+                    parcel_name: document.getElementById("p-name").value || "Selected Farm Parcel",
+                    crop_type: document.getElementById("p-crop").value || "Tobacco",
+                    verified_hectares: document.getElementById("p-ha").value || "--",
+                    geometry: drawnGeoJSON
+                } : null);
+                if (!target) {
+                    alert("Select a monitored farm parcel or boundary on the map first.");
+                    return;
+                }
+                window.AgriShieldReport.shareEmail(target, lastTelemetry, apiFetch);
             });
         }
     }

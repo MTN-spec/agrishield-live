@@ -15,8 +15,9 @@
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.css" />
 
-    <!-- Lucide Icons -->
+    <!-- Lucide Icons & jsPDF -->
     <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 
     <!-- File Parsing Libraries for AOI Upload -->
     <script src="https://unpkg.com/@tmcw/togeojson@5.8.1/dist/togeojson.umd.js"></script>
@@ -282,6 +283,19 @@
         <!-- TAB 1: FIELDS & REGISTRATION -->
         <div class="panel-content" id="panel-fields">
             <div class="agri-form-card">
+                <h4>Monitored Cash Crops (6 Active Crops)</h4>
+                <div id="crop-filter-strip" style="display:flex; flex-wrap:wrap; gap:6px;">
+                    <button type="button" class="filter-chip active" data-crop="ALL">All (6)</button>
+                    <button type="button" class="filter-chip" data-crop="Tobacco">Tobacco</button>
+                    <button type="button" class="filter-chip" data-crop="Maize">Maize</button>
+                    <button type="button" class="filter-chip" data-crop="Soybeans">Soybeans</button>
+                    <button type="button" class="filter-chip" data-crop="Wheat">Wheat</button>
+                    <button type="button" class="filter-chip" data-crop="Cotton">Cotton</button>
+                    <button type="button" class="filter-chip" data-crop="Groundnuts">Groundnuts</button>
+                </div>
+            </div>
+
+            <div class="agri-form-card">
                 <h4>1. Register Title-Deed Farmer</h4>
                 <form id="farmer-form">
                     <div class="agri-field"><label>Full Name</label><input id="f-name" required placeholder="Farmer full name" /></div>
@@ -301,7 +315,17 @@
                         <select id="p-farmer" required><option value="">Select registered farmer...</option></select>
                     </div>
                     <div class="agri-field"><label>Parcel Name</label><input id="p-name" required placeholder="Block A / Plot 12" /></div>
-                    <div class="agri-field"><label>Crop Type</label><input id="p-crop" required placeholder="Maize / Tobacco / Sorghum" /></div>
+                    <div class="agri-field">
+                        <label>Cash Crop (6 Monitored)</label>
+                        <select id="p-crop" required>
+                            <option value="Tobacco">Tobacco (FCV / Shisha)</option>
+                            <option value="Maize">Maize</option>
+                            <option value="Soybeans">Soybeans</option>
+                            <option value="Wheat">Wheat</option>
+                            <option value="Cotton">Cotton</option>
+                            <option value="Groundnuts">Groundnuts</option>
+                        </select>
+                    </div>
                     <div class="agri-field"><label>Declared Hectares</label><input id="p-ha" type="number" step="0.01" required placeholder="e.g. 5.0" /></div>
                     <div class="agri-field"><label>Polygon Status</label><input id="p-geom-status" readonly value="Draw polygon on map or upload AOI" /></div>
                     <button type="submit" class="agri-btn sky">Verify PostGIS Area &amp; Save</button>
@@ -400,6 +424,13 @@
                     <button type="submit" class="agri-btn">Compute Score &amp; Check Drought Trigger</button>
                 </form>
             </div>
+            <div class="agri-form-card">
+                <h4>ArcGIS Standard Report &amp; Email Share</h4>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                    <button type="button" id="btn-download-arcgis-pdf" class="agri-btn sky">Download PDF Map</button>
+                    <button type="button" id="btn-share-email-report" class="agri-btn">Share via Email</button>
+                </div>
+            </div>
         </div>
 
         <!-- TAB 4: DJI MAVIC 3 DRONE CALIBRATION -->
@@ -493,7 +524,8 @@
     <script src="data/zimbabwe_wards.js"></script>
     <script src="data/land_parcels_master.js"></script>
     <script src="data/zimbabwe_farms_national.js"></script>
-    <script src="app.js?v=20261204_v4"></script>
+    <script src="arcgis-report.js?v=20261204"></script>
+    <script src="app.js?v=20261204_v5"></script>
     <script>
         if (window.lucide) lucide.createIcons();
     </script>
