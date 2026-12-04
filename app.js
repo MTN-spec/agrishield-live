@@ -21,6 +21,7 @@
     let selectedParcelId = null;
     let selectedParcelObj = null;
     let lastTelemetry = { ndvi: null, ndre: null, ndwi: null, vci: null };
+    let lastCaimexExplanation = "";
     let activeCropFilter = "ALL";
 
     function initMap() {
@@ -349,6 +350,7 @@
     function selectParcel(p) {
         selectedParcelId = p.parcel_id;
         selectedParcelObj = p;
+        lastCaimexExplanation = "";
         document.getElementById("selected-parcel-lbl").textContent =
             `Active: ${p.parcel_name} (${p.farmer_name}) — ${p.verified_hectares} ha (Ratio: ${p.boundary_ratio})`;
         document.getElementById("active-district-lbl").textContent = p.district || "Zimbabwe";
@@ -473,6 +475,22 @@
                 if (res.parametric_payout) {
                     alert(`Parametric Drought Triggered! EcoCash Payout $${res.parametric_payout.payout_usd} (Ref: ${res.parametric_payout.ecocash_ref})`);
                 }
+                // Automatically ask CAIMEX to explain the analyzed field results
+                const caimexOut = document.getElementById("caimex-out");
+                try {
+                    const aiRes = await apiFetch("/api/agrishield/caimex-advise", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            parcel_id: selectedParcelId,
+                            question: "Explain these analyzed field results: biophysical crop health, predicted yield, unlocked credit tranche, and whether parametric drought protection was triggered."
+                        })
+                    });
+                    lastCaimexExplanation = `[${aiRes.model}] ${aiRes.response}`;
+                    if (caimexOut) caimexOut.textContent = lastCaimexExplanation;
+                } catch (aiErr) {
+                    if (caimexOut) caimexOut.textContent = `CAIMEX auto-explain pending: ${aiErr.message}`;
+                }
             } catch (err) {
                 alert(err.message);
             }
@@ -530,7 +548,8 @@
                         question: document.getElementById("c-q").value
                     })
                 });
-                out.textContent = `[${res.model}]\n${res.response}`;
+                lastCaimexExplanation = `[${res.model}]\n${res.response}`;
+                out.textContent = lastCaimexExplanation;
             } catch (err) {
                 out.textContent = `CAIMEX error: ${err.message}`;
             }
@@ -570,7 +589,24 @@
                     alert("Select a monitored farm parcel or boundary on the map first.");
                     return;
                 }
-                window.AgriShieldReport.downloadPDF(target, lastTelemetry);
+                window.AgriShieldReport.downloadPDF(target, lastTelemetry, lastCaimexExplanation);
+            });
+        }
+
+        const caimexPdfBtn = document.getElementById("btn-caimex-pdf");
+        if (caimexPdfBtn) {
+            caimexPdfBtn.addEventListener("click", () => {
+                const target = selectedParcelObj || (drawnGeoJSON ? {
+                    parcel_name: document.getElementById("p-name").value || "Selected Farm Parcel",
+                    crop_type: document.getElementById("p-crop").value || "Tobacco",
+                    verified_hectares: document.getElementById("p-ha").value || "--",
+                    geometry: drawnGeoJSON
+                } : null);
+                if (!target) {
+                    alert("Select a monitored farm parcel or boundary on the map first.");
+                    return;
+                }
+                window.AgriShieldReport.downloadPDF(target, lastTelemetry, lastCaimexExplanation);
             });
         }
 

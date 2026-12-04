@@ -204,7 +204,7 @@
         return { dataUrl: canvas.toDataURL("image/png"), arc, cLat, cLng };
     }
 
-    function downloadMonitoringPDF(parcel, telemetry) {
+    function downloadMonitoringPDF(parcel, telemetry, caimexExplanation) {
         if (!window.jspdf || !window.jspdf.jsPDF) {
             alert("PDF engine is still loading. Please try again in a moment.");
             return;
@@ -266,6 +266,26 @@
         metrics.forEach((m, idx) => {
             doc.text(m[0], 14, 198 + idx * 6);
             doc.text(m[1], 112, 198 + idx * 6);
+        });
+
+        // Section 4: CAIMEX Open-Weight AI Explanation
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(11);
+        doc.text("4. CAIMEX OPEN-WEIGHT AI ANALYSIS & EXPLANATION", 14, 228);
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(9.5);
+        const aiText = (caimexExplanation && String(caimexExplanation).trim())
+            ? String(caimexExplanation).trim()
+            : "Run CAIMEX Prompt in the CAIMEX AI tab to include live open-weight AI commentary in this report.";
+        const wrapped = doc.splitTextToSize(aiText, 182);
+        let yPos = 235;
+        wrapped.forEach(line => {
+            if (yPos > 266) {
+                doc.addPage();
+                yPos = 20;
+            }
+            doc.text(line, 14, yPos);
+            yPos += 4.8;
         });
 
         // Footer
