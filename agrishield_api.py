@@ -17,7 +17,7 @@ import numpy as np
 import requests
 from PIL import Image, ExifTags
 import psycopg2
-from psycopg2.extras import RealDictCursor
+from psycopg2.extras import RealDictCursor, execute_values
 import base64
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -63,7 +63,7 @@ def ensure_schema():
         return
     base_dir = Path(__file__).resolve().parent
     sql_path = base_dir / "schema_agrishield.sql"
-    geojson_path = base_dir / "data" / "farm_boundaries.geojson"
+    geojson_path = base_dir / "data" / "land_parcels_master.geojson"
     with get_db() as conn:
         with conn.cursor() as cur:
             if sql_path.exists():
@@ -72,29 +72,37 @@ def ensure_schema():
                 cur.execute("SELECT COUNT(*) AS c FROM agrishield_land_parcels;")
                 if cur.fetchone()["c"] == 0:
                     fc = json.loads(geojson_path.read_text(encoding="utf-8"))
+                    rows = []
                     for feat in fc.get("features", []):
-                        props = feat.get("properties", {})
-                        geom_str = json.dumps(feat.get("geometry"))
-                        cur.execute(
+                        p = feat.get("properties", {})
+                        geom = feat.get("geometry")
+                        if not geom or not p.get("PARCEL_UID"):
+                            continue
+                        rows.append((
+                            str(p.get("PARCEL_UID")),
+                            str(p.get("GRID_REF", "")),
+                            float(p.get("AREA_HA") or 0.0),
+                            float(p.get("PERIM_M") or 0.0),
+                            str(p.get("SEASON", "")),
+                            str(p.get("CROP_TYPE", "PENDING")),
+                            float(p.get("CONF_PCT") or 0.0),
+                            str(p.get("STATUS", "REGISTERED")),
+                            float(p.get("LAT_DD") or 0.0),
+                            float(p.get("LON_DD") or 0.0),
+                            json.dumps(geom),
+                        ))
+                    if rows:
+                        execute_values(
+                            cur,
                             """
                             INSERT INTO agrishield_land_parcels (
-                                parcel_code, parcel_name, area_hectares, centroid_lat, centroid_lng, source_kmz, geom
-                            )
-                            SELECT
-                                %s, %s,
-                                ROUND((ST_Area(g::geography) / 10000.0)::numeric, 4),
-                                ROUND(ST_Y(ST_Centroid(g))::numeric, 6),
-                                ROUND(ST_X(ST_Centroid(g))::numeric, 6),
-                                %s, g
-                            FROM (SELECT ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326) AS g) sub
-                            ON CONFLICT (parcel_code) DO NOTHING;
+                                parcel_uid, grid_ref, area_ha, perim_m, season,
+                                crop_type, conf_pct, status, centroid_lat, centroid_lng, geom
+                            ) VALUES %s
+                            ON CONFLICT (parcel_uid) DO NOTHING;
                             """,
-                            (
-                                props.get("parcel_code"),
-                                props.get("parcel_name"),
-                                props.get("source_kmz", "farm boundaries.kmz"),
-                                geom_str,
-                            ),
+                            rows,
+                            template="(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326))",
                         )
         conn.commit()
 
@@ -570,23 +578,25 @@ def caimex_advise(req: CaimexAdviseRequest):
 
 
 @app.get("/api/agrishield/land-parcels")
-def query_land_parcels(q: Optional[str] = None):
-    """Query surveyed land parcels & farm boundaries from PostGIS (supports search by code/name)."""
+def query_land_parcels(q: Optional[str] = None, limit: int = 1600):
+    """Query surveyed 1,503 master land parcels from PostGIS by PARCEL_UID, GRID_REF, crop, or status."""
     with get_db() as conn:
         with conn.cursor() as cur:
             sql = """
                 SELECT
-                    parcel_code, parcel_name, area_hectares::float,
-                    centroid_lat::float, centroid_lng::float, source_kmz,
+                    parcel_uid, grid_ref, area_ha::float, perim_m::float,
+                    season, crop_type, conf_pct::float, status,
+                    centroid_lat::float, centroid_lng::float,
                     ST_AsGeoJSON(geom)::json AS geometry
                 FROM agrishield_land_parcels
             """
             params: List[Any] = []
             if q and q.strip():
-                sql += " WHERE parcel_code ILIKE %s OR parcel_name ILIKE %s"
+                sql += " WHERE parcel_uid ILIKE %s OR grid_ref ILIKE %s OR crop_type ILIKE %s OR status ILIKE %s"
                 like = f"%{q.strip()}%"
-                params.extend([like, like])
-            sql += " ORDER BY parcel_code;"
+                params.extend([like, like, like, like])
+            sql += " ORDER BY parcel_uid LIMIT %s;"
+            params.append(limit)
             cur.execute(sql, params)
             rows = [dict(r) for r in cur.fetchall()]
             return {"total": len(rows), "land_parcels": rows}

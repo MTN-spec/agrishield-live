@@ -18,7 +18,7 @@
     let selectedParcelId = null;
 
     function initMap() {
-        map = L.map("map", { zoomControl: false }).setView([-19.0154, 29.1549], 6);
+        map = L.map("map", { zoomControl: false, preferCanvas: true }).setView([-18.34, 31.44], 9);
         L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
             attribution: "Esri World Imagery | AgriShield PostGIS"
         }).addTo(map);
@@ -463,36 +463,44 @@
             items = res.land_parcels || [];
         } catch (e) {
             try {
-                const fRes = await fetch("data/farm_boundaries.geojson");
+                const fRes = await fetch("data/land_parcels_master.geojson");
                 if (fRes.ok) {
                     const fc = await fRes.json();
                     items = (fc.features || [])
                         .filter(f => !query || JSON.stringify(f.properties).toLowerCase().includes(query.toLowerCase()))
                         .map(f => ({
-                            parcel_code: f.properties.parcel_code,
-                            parcel_name: f.properties.parcel_name,
-                            area_hectares: null,
+                            parcel_uid: f.properties.PARCEL_UID,
+                            grid_ref: f.properties.GRID_REF,
+                            area_ha: f.properties.AREA_HA,
+                            perim_m: f.properties.PERIM_M,
+                            season: f.properties.SEASON,
+                            crop_type: f.properties.CROP_TYPE,
+                            status: f.properties.STATUS,
                             geometry: f.geometry
                         }));
                 }
             } catch (err2) {}
         }
 
+        const canvasRenderer = L.canvas({ padding: 0.5 });
         const layers = [];
         items.forEach(lp => {
             if (!lp.geometry) return;
             const lyr = L.geoJSON(lp.geometry, {
-                style: { color: "#f59e0b", weight: 2, dashArray: "4 4", fillOpacity: 0.12 }
+                renderer: canvasRenderer,
+                style: { color: "#f59e0b", weight: 1.5, fillOpacity: 0.14 }
             }).addTo(landBoundariesLayer);
             lyr.bindPopup(
-                `<strong>${lp.parcel_code}</strong><br>${lp.parcel_name}` +
-                (lp.area_hectares ? `<br>Area: ${lp.area_hectares} ha` : "")
+                `<strong>${lp.parcel_uid}</strong><br>` +
+                `Grid: ${lp.grid_ref || "-"} | Area: ${lp.area_ha ?? "-"} ha<br>` +
+                `Crop: ${lp.crop_type || "PENDING"} | Status: ${lp.status || "REGISTERED"}`
             );
             lyr.on("click", () => {
                 drawnGeoJSON = lp.geometry;
-                document.getElementById("p-name").value = lp.parcel_name;
-                if (lp.area_hectares) document.getElementById("p-ha").value = lp.area_hectares;
-                document.getElementById("p-geom-status").value = `Selected ${lp.parcel_code} (${lp.parcel_name})`;
+                document.getElementById("p-name").value = lp.parcel_uid;
+                if (lp.area_ha) document.getElementById("p-ha").value = lp.area_ha;
+                if (lp.crop_type && lp.crop_type !== "PENDING") document.getElementById("p-crop").value = lp.crop_type;
+                document.getElementById("p-geom-status").value = `Selected ${lp.parcel_uid} (${lp.area_ha} ha)`;
                 map.fitBounds(lyr.getBounds(), { padding: [50, 50] });
                 openPanel("fields");
             });
@@ -500,8 +508,12 @@
         });
 
         if (flyToFirst && layers.length > 0) {
-            map.fitBounds(layers[0].getBounds(), { padding: [50, 50] });
-            layers[0].openPopup();
+            if (query) {
+                map.fitBounds(layers[0].getBounds(), { padding: [50, 50] });
+                layers[0].openPopup();
+            } else {
+                map.fitBounds(landBoundariesLayer.getBounds(), { padding: [30, 30] });
+            }
         }
     }
 

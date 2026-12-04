@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS agrishield_parcels (
     declared_hectares NUMERIC(10, 4) NOT NULL,
     verified_hectares NUMERIC(10, 4) NOT NULL,
     boundary_ratio NUMERIC(6, 4) NOT NULL,
-    geom GEOMETRY(Polygon, 4326) NOT NULL,
+    geom GEOMETRY(Geometry, 4326) NOT NULL,
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_agri_parcels_geom ON agrishield_parcels USING GIST (geom);
@@ -102,15 +102,20 @@ CREATE TABLE IF NOT EXISTS agrishield_caimex_logs (
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
 
--- 8. SURVEYED LAND PARCELS & FARM BOUNDARIES (Ingested from KMZ / Cadastre)
+-- 8. SURVEYED LAND PARCELS & FARM BOUNDARIES (1,503 Master Land Parcels)
 CREATE TABLE IF NOT EXISTS agrishield_land_parcels (
-    parcel_code VARCHAR(64) PRIMARY KEY,
-    parcel_name VARCHAR(150) NOT NULL,
-    area_hectares NUMERIC(12, 4) NOT NULL,
+    parcel_uid VARCHAR(64) PRIMARY KEY,
+    grid_ref VARCHAR(64),
+    area_ha NUMERIC(12, 4) NOT NULL,
+    perim_m NUMERIC(12, 2),
+    season VARCHAR(32),
+    crop_type VARCHAR(64),
+    conf_pct NUMERIC(6, 2),
+    status VARCHAR(32),
     centroid_lat NUMERIC(9, 6) NOT NULL,
     centroid_lng NUMERIC(9, 6) NOT NULL,
-    source_kmz VARCHAR(150),
-    geom GEOMETRY(Polygon, 4326) NOT NULL,
+    geom GEOMETRY(Geometry, 4326) NOT NULL,
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_agri_land_parcels_geom ON agrishield_land_parcels USING GIST (geom);
+CREATE INDEX IF NOT EXISTS idx_agri_land_parcels_grid ON agrishield_land_parcels (grid_ref);
