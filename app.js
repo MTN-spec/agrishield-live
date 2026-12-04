@@ -14,6 +14,7 @@
     }
 
     let map, drawnItems, parcelLayerGroup, landBoundariesLayer, zimFarmsLayer, drawPolygonHandler;
+    let zimBoundaryLayer, zimProvincesLayer, zimDistrictsLayer, zimWardsLayer;
     let baseLayers = {};
     let currentBasemapKey = "satellite";
     let drawnGeoJSON = null;
@@ -40,6 +41,12 @@
 
         drawnItems = new L.FeatureGroup();
         map.addLayer(drawnItems);
+        zimBoundaryLayer = new L.FeatureGroup();
+        map.addLayer(zimBoundaryLayer);
+        zimProvincesLayer = new L.FeatureGroup();
+        zimDistrictsLayer = new L.FeatureGroup();
+        map.addLayer(zimDistrictsLayer);
+        zimWardsLayer = new L.FeatureGroup();
         zimFarmsLayer = new L.FeatureGroup();
         map.addLayer(zimFarmsLayer);
         landBoundariesLayer = new L.FeatureGroup();
@@ -56,6 +63,10 @@
                 "Dark GIS": baseLayers.dark
             },
             {
+                "Zimbabwe National Boundary": zimBoundaryLayer,
+                "Zimbabwe Provinces (10)": zimProvincesLayer,
+                "Zimbabwe Districts (91)": zimDistrictsLayer,
+                "Zimbabwe Wards (1,961)": zimWardsLayer,
                 "Zimbabwe Land Parcels (19,348)": zimFarmsLayer,
                 "Tobacco Farm Boundaries (1,503)": landBoundariesLayer,
                 "Registered Insured Parcels": parcelLayerGroup
@@ -156,27 +167,21 @@
             });
         });
 
-        const chkMaster = document.getElementById("toggle-master-parcels");
-        if (chkMaster) {
-            chkMaster.addEventListener("change", () => {
-                if (chkMaster.checked) map.addLayer(landBoundariesLayer);
-                else map.removeLayer(landBoundariesLayer);
+        const bindChk = (id, layer) => {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.addEventListener("change", () => {
+                if (el.checked) map.addLayer(layer);
+                else map.removeLayer(layer);
             });
-        }
-        const chkZim = document.getElementById("toggle-zim-farms");
-        if (chkZim) {
-            chkZim.addEventListener("change", () => {
-                if (chkZim.checked) map.addLayer(zimFarmsLayer);
-                else map.removeLayer(zimFarmsLayer);
-            });
-        }
-        const chkInsured = document.getElementById("toggle-insured-parcels");
-        if (chkInsured) {
-            chkInsured.addEventListener("change", () => {
-                if (chkInsured.checked) map.addLayer(parcelLayerGroup);
-                else map.removeLayer(parcelLayerGroup);
-            });
-        }
+        };
+        bindChk("toggle-zim-boundary", zimBoundaryLayer);
+        bindChk("toggle-zim-provinces", zimProvincesLayer);
+        bindChk("toggle-zim-districts", zimDistrictsLayer);
+        bindChk("toggle-zim-wards", zimWardsLayer);
+        bindChk("toggle-master-parcels", landBoundariesLayer);
+        bindChk("toggle-zim-farms", zimFarmsLayer);
+        bindChk("toggle-insured-parcels", parcelLayerGroup);
 
         document.getElementById("aoi-upload-btn").addEventListener("click", () => {
             document.getElementById("aoi-file-input").click();
@@ -669,8 +674,50 @@
         }
     }
 
+    function loadAdminBoundaries() {
+        const canvasRenderer = L.canvas({ padding: 0.5 });
+
+        if (window.AGRISHIELD_ZIM_BOUNDARY && zimBoundaryLayer) {
+            L.geoJSON(window.AGRISHIELD_ZIM_BOUNDARY, {
+                renderer: canvasRenderer,
+                style: { color: "#ffffff", weight: 2.8, fillOpacity: 0.0, interactive: false }
+            }).addTo(zimBoundaryLayer);
+        }
+        if (window.AGRISHIELD_ZIM_PROVINCES && zimProvincesLayer) {
+            L.geoJSON(window.AGRISHIELD_ZIM_PROVINCES, {
+                renderer: canvasRenderer,
+                style: { color: "#a78bfa", weight: 2, dashArray: "6 4", fillOpacity: 0.03 },
+                onEachFeature: (f, l) => {
+                    const p = f.properties || {};
+                    l.bindPopup(`<strong>${p.NAME || p.PROVINCE} Province</strong><br>Area: ${p.AREA_SQKM ? Number(p.AREA_SQKM).toLocaleString() : "-"} km²`);
+                }
+            }).addTo(zimProvincesLayer);
+        }
+        if (window.AGRISHIELD_ZIM_DISTRICTS && zimDistrictsLayer) {
+            L.geoJSON(window.AGRISHIELD_ZIM_DISTRICTS, {
+                renderer: canvasRenderer,
+                style: { color: "#94a3b8", weight: 1.4, dashArray: "3 3", fillOpacity: 0.02 },
+                onEachFeature: (f, l) => {
+                    const p = f.properties || {};
+                    l.bindPopup(`<strong>${p.NAME || p.DISTRICT} District</strong><br>Province: ${p.PROVINCE || "-"}`);
+                }
+            }).addTo(zimDistrictsLayer);
+        }
+        if (window.AGRISHIELD_ZIM_WARDS && zimWardsLayer) {
+            L.geoJSON(window.AGRISHIELD_ZIM_WARDS, {
+                renderer: canvasRenderer,
+                style: { color: "#34d399", weight: 0.9, fillOpacity: 0.02 },
+                onEachFeature: (f, l) => {
+                    const p = f.properties || {};
+                    l.bindPopup(`<strong>${p.NAME || p.WARD}</strong><br>District: ${p.DISTRICT || "-"} | Province: ${p.PROVINCE || "-"}`);
+                }
+            }).addTo(zimWardsLayer);
+        }
+    }
+
     window.addEventListener("DOMContentLoaded", async () => {
         initMap();
+        loadAdminBoundaries();
         wireSidebarAndLayers();
         wireForms();
         await refreshHealth();
