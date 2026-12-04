@@ -314,9 +314,29 @@
             </div>
         </div>
 
-        <!-- TAB 2: SATELLITE LAYERS -->
+        <!-- TAB 2: BASEMAPS, GIS OVERLAYS & SATELLITE LAYERS -->
         <div class="panel-content hidden" id="panel-layers">
-            <div class="layers-grid" style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; padding: 12px;">
+            <div class="agri-form-card">
+                <h4>Basemap Layer</h4>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                    <button type="button" class="agri-btn basemap-btn active" data-basemap="satellite">Satellite</button>
+                    <button type="button" class="agri-btn sky basemap-btn" data-basemap="topo" style="opacity:0.75;">Topographic</button>
+                    <button type="button" class="agri-btn sky basemap-btn" data-basemap="osm" style="opacity:0.75;">OpenStreetMap</button>
+                    <button type="button" class="agri-btn sky basemap-btn" data-basemap="dark" style="opacity:0.75;">Dark GIS</button>
+                </div>
+            </div>
+            <div class="agri-form-card">
+                <h4>GIS Vector Overlays</h4>
+                <label style="display:flex; align-items:center; gap:8px; font-size:12px; color:#e2e8f0; margin-bottom:8px; cursor:pointer;">
+                    <input type="checkbox" id="toggle-master-parcels" checked />
+                    <span>Master Land Parcels (<span id="master-parcel-count">0</span>)</span>
+                </label>
+                <label style="display:flex; align-items:center; gap:8px; font-size:12px; color:#e2e8f0; cursor:pointer;">
+                    <input type="checkbox" id="toggle-insured-parcels" checked />
+                    <span>Registered Insured Parcels</span>
+                </label>
+            </div>
+            <div class="layers-grid" style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; padding: 4px 0;">
                 <div class="layer-card active" data-layer="NDVI" data-range="-1.0 — 1.0">
                     <div class="layer-thumb ndvi-thumb"></div>
                     <span class="layer-name">NDVI</span>

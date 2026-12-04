@@ -14,14 +14,29 @@
     }
 
     let map, drawnItems, parcelLayerGroup, landBoundariesLayer, drawPolygonHandler;
+    let baseLayers = {};
+    let currentBasemapKey = "satellite";
     let drawnGeoJSON = null;
     let selectedParcelId = null;
 
     function initMap() {
         map = L.map("map", { zoomControl: false, preferCanvas: true }).setView([-18.34, 31.44], 9);
-        L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
-            attribution: "Esri World Imagery | AgriShield PostGIS"
-        }).addTo(map);
+
+        baseLayers = {
+            satellite: L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
+                attribution: "Esri World Imagery"
+            }),
+            topo: L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", {
+                attribution: "OpenTopoMap"
+            }),
+            osm: L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+                attribution: "OpenStreetMap"
+            }),
+            dark: L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
+                attribution: "CartoDB Dark Matter"
+            })
+        };
+        baseLayers.satellite.addTo(map);
 
         drawnItems = new L.FeatureGroup();
         map.addLayer(drawnItems);
@@ -29,6 +44,21 @@
         map.addLayer(landBoundariesLayer);
         parcelLayerGroup = new L.FeatureGroup();
         map.addLayer(parcelLayerGroup);
+
+        // Native Leaflet top-right toggle control for quick basemap & overlay switching
+        L.control.layers(
+            {
+                "Satellite (Esri)": baseLayers.satellite,
+                "Topographic (OpenTopo)": baseLayers.topo,
+                "OpenStreetMap": baseLayers.osm,
+                "Dark GIS": baseLayers.dark
+            },
+            {
+                "Master Land Parcels (1,503)": landBoundariesLayer,
+                "Registered Insured Parcels": parcelLayerGroup
+            },
+            { position: "topright", collapsed: true }
+        ).addTo(map);
 
         const drawControl = new L.Control.Draw({
             draw: { polyline: false, rectangle: true, circle: false, marker: false, circlemarker: false, polygon: true },
@@ -109,6 +139,34 @@
                 document.getElementById("active-layer-range").textContent = card.getAttribute("data-range");
             });
         });
+
+        document.querySelectorAll(".basemap-btn").forEach(btn => {
+            btn.addEventListener("click", () => {
+                const key = btn.getAttribute("data-basemap");
+                if (!baseLayers[key]) return;
+                if (baseLayers[currentBasemapKey]) map.removeLayer(baseLayers[currentBasemapKey]);
+                baseLayers[key].addTo(map);
+                currentBasemapKey = key;
+                document.querySelectorAll(".basemap-btn").forEach(b => {
+                    b.style.opacity = b === btn ? "1" : "0.75";
+                });
+            });
+        });
+
+        const chkMaster = document.getElementById("toggle-master-parcels");
+        if (chkMaster) {
+            chkMaster.addEventListener("change", () => {
+                if (chkMaster.checked) map.addLayer(landBoundariesLayer);
+                else map.removeLayer(landBoundariesLayer);
+            });
+        }
+        const chkInsured = document.getElementById("toggle-insured-parcels");
+        if (chkInsured) {
+            chkInsured.addEventListener("change", () => {
+                if (chkInsured.checked) map.addLayer(parcelLayerGroup);
+                else map.removeLayer(parcelLayerGroup);
+            });
+        }
 
         document.getElementById("aoi-upload-btn").addEventListener("click", () => {
             document.getElementById("aoi-file-input").click();
@@ -488,7 +546,7 @@
             if (!lp.geometry) return;
             const lyr = L.geoJSON(lp.geometry, {
                 renderer: canvasRenderer,
-                style: { color: "#f59e0b", weight: 1.5, fillOpacity: 0.14 }
+                style: { color: "#fbbf24", weight: 2, fillOpacity: 0.22 }
             }).addTo(landBoundariesLayer);
             lyr.bindPopup(
                 `<strong>${lp.parcel_uid}</strong><br>` +
@@ -506,6 +564,11 @@
             });
             layers.push(lyr);
         });
+
+        const countEl = document.getElementById("master-parcel-count");
+        if (countEl) countEl.textContent = String(layers.length);
+        const stripEl = document.getElementById("strip-status");
+        if (stripEl) stripEl.textContent = `${layers.length} LAND PARCELS LOADED`;
 
         if (flyToFirst && layers.length > 0) {
             if (query) {
