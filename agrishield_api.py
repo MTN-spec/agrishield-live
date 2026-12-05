@@ -321,23 +321,37 @@ def call_caimex_ai(task_type: str, parcel_id: Optional[str], prompt_text: str) -
         "Provide concise, responsible, data-grounded explanations using ONLY the verified PostGIS, "
         "Sentinel-2, and DJI Mavic 3 metrics provided. Never invent unverified numbers."
     )
-    resp = requests.post(
-        f"{CAIMEX_API_BASE}/v1/chat/completions",
-        headers={
-            "Authorization": f"Bearer {CAIMEX_API_KEY}",
-            "Content-Type": "application/json",
-        },
-        json={
-            "model": CAIMEX_MODEL,
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": prompt_text},
-            ],
-            "temperature": 0.2,
-            "max_tokens": 450,
-        },
-        timeout=20,
-    )
+    used_model = CAIMEX_MODEL
+    payload = {
+        "model": used_model,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": prompt_text},
+        ],
+        "temperature": 0.2,
+        "max_tokens": 450,
+    }
+    headers = {
+        "Authorization": f"Bearer {CAIMEX_API_KEY}",
+        "Content-Type": "application/json",
+    }
+    resp = requests.post(f"{CAIMEX_API_BASE}/v1/chat/completions", headers=headers, json=payload, timeout=20)
+    if resp.status_code == 404 and "model_not_found" in resp.text:
+        try:
+            m_resp = requests.get(f"{CAIMEX_API_BASE}/v1/models", headers=headers, timeout=10)
+            if m_resp.ok:
+                models = [m.get("id") for m in m_resp.json().get("data", []) if m.get("id")]
+                preferred = [
+                    m for m in models
+                    if any(k in m.lower() for k in ("llama", "gpt-4", "gpt-oss", "qwen", "mixtral", "gemma"))
+                    and "whisper" not in m.lower() and "guard" not in m.lower() and "tts" not in m.lower()
+                ]
+                if preferred:
+                    used_model = preferred[0]
+                    payload["model"] = used_model
+                    resp = requests.post(f"{CAIMEX_API_BASE}/v1/chat/completions", headers=headers, json=payload, timeout=20)
+        except Exception:
+            pass
     if not resp.ok:
         raise HTTPException(status_code=502, detail=f"CAIMEX API error ({resp.status_code}): {resp.text[:250]}")
 
@@ -358,13 +372,13 @@ def call_caimex_ai(task_type: str, parcel_id: Optional[str], prompt_text: str) -
                         INSERT INTO agrishield_caimex_logs (parcel_id, task_type, model_name, prompt_text, response_text)
                         VALUES (%s, %s, %s, %s, %s);
                         """,
-                        (valid_uuid, task_type, CAIMEX_MODEL, prompt_text, reply),
+                        (valid_uuid, task_type, used_model, prompt_text, reply),
                     )
                 conn.commit()
         except Exception:
             pass
 
-    return {"model": CAIMEX_MODEL, "response": reply, "live": True, "source": "CAIMEX_LIVE_API"}
+    return {"model": used_model, "response": reply, "live": True, "source": "CAIMEX_LIVE_API"}
 
 
 # ============================================================================
