@@ -85,7 +85,33 @@
         ctx.restore();
     }
 
-    function renderArcGISMapCanvas(parcel) {
+    function lngLatToTile(lng, lat, z) {
+        const n = Math.pow(2, z);
+        const x = ((lng + 180) / 360) * n;
+        const latRad = (lat * Math.PI) / 180;
+        const y = ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n;
+        return { x, y };
+    }
+
+    function pickTileZoom(minLng, maxLng, mapW) {
+        const span = Math.max(0.001, maxLng - minLng);
+        const targetTiles = mapW / 256;
+        const z = Math.round(Math.log2((360 / span) * targetTiles));
+        return Math.max(8, Math.min(15, z));
+    }
+
+    function loadImageCORS(url) {
+        return new Promise((resolve) => {
+            const img = new Image();
+            img.crossOrigin = "anonymous";
+            const timer = setTimeout(() => resolve(null), 3500);
+            img.onload = () => { clearTimeout(timer); resolve(img); };
+            img.onerror = () => { clearTimeout(timer); resolve(null); };
+            img.src = url;
+        });
+    }
+
+    async function renderArcGISMapCanvas(parcel) {
         const canvas = document.createElement("canvas");
         canvas.width = 1100;
         canvas.height = 660;
@@ -95,18 +121,12 @@
         ctx.fillStyle = "#ffffff";
         ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-        const padL = 74, padR = 74, padT = 44, padB = 46;
+        const padL = 62, padR = 62, padT = 42, padB = 42;
         const mapW = canvas.width - padL - padR;
         const mapH = canvas.height - padT - padB;
 
-        // Subtle light topographic relief background inside data frame
-        ctx.fillStyle = "#f8fafc";
-        ctx.fillRect(padL, padT, mapW, mapH);
-        const grad = ctx.createLinearGradient(padL, padT, padL + mapW, padT + mapH);
-        grad.addColorStop(0, "rgba(226, 232, 240, 0.45)");
-        grad.addColorStop(0.5, "rgba(248, 250, 252, 0.2)");
-        grad.addColorStop(1, "rgba(203, 213, 225, 0.35)");
-        ctx.fillStyle = grad;
+        // Light fallback background
+        ctx.fillStyle = "#f4f6f8";
         ctx.fillRect(padL, padT, mapW, mapH);
 
         const ring = extractOuterRing(parcel.geometry);
@@ -116,8 +136,8 @@
             const lats = ring.map(pt => pt[1]);
             const rawMinLng = Math.min(...lngs), rawMaxLng = Math.max(...lngs);
             const rawMinLat = Math.min(...lats), rawMaxLat = Math.max(...lats);
-            const dx = Math.max(0.004, (rawMaxLng - rawMinLng) * 0.65);
-            const dy = Math.max(0.003, (rawMaxLat - rawMinLat) * 0.55);
+            const dx = Math.max(0.004, (rawMaxLng - rawMinLng) * 0.72);
+            const dy = Math.max(0.003, (rawMaxLat - rawMinLat) * 0.62);
             minLng = rawMinLng - dx; maxLng = rawMaxLng + dx;
             minLat = rawMinLat - dy; maxLat = rawMaxLat + dy;
         }
@@ -140,21 +160,51 @@
             return [x, y];
         };
 
-        // Clip vector layers strictly inside the map neatline
+        // Clip basemap and vector layers strictly inside the map neatline
         ctx.save();
         ctx.beginPath();
         ctx.rect(padL, padT, mapW, mapH);
         ctx.clip();
 
-        // Draw District Boundaries context if loaded
+        // Fetch & draw real Esri ArcGIS World Hillshade tiles
+        const z = pickTileZoom(minLng, maxLng, mapW);
+        const tl = lngLatToTile(minLng, maxLat, z);
+        const br = lngLatToTile(maxLng, minLat, z);
+        const tx0 = Math.floor(tl.x), tx1 = Math.floor(br.x);
+        const ty0 = Math.floor(tl.y), ty1 = Math.floor(br.y);
+        const tileJobs = [];
+        if ((tx1 - tx0 + 1) * (ty1 - ty0 + 1) <= 30) {
+            for (let tx = tx0; tx <= tx1; tx++) {
+                for (let ty = ty0; ty <= ty1; ty++) {
+                    const url = `https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/tile/${z}/${ty}/${tx}`;
+                    tileJobs.push(loadImageCORS(url).then(img => ({ img, tx, ty })));
+                }
+            }
+            const loadedTiles = await Promise.all(tileJobs);
+            const spanX = br.x - tl.x;
+            const spanY = br.y - tl.y;
+            loadedTiles.forEach(({ img, tx, ty }) => {
+                if (!img) return;
+                const dx = padL + ((tx - tl.x) / spanX) * mapW;
+                const dy = padT + ((ty - tl.y) / spanY) * mapH;
+                const dw = (1 / spanX) * mapW + 1;
+                const dh = (1 / spanY) * mapH + 1;
+                ctx.globalAlpha = 0.72;
+                ctx.drawImage(img, dx, dy, dw, dh);
+                ctx.globalAlpha = 1.0;
+            });
+        }
+
+        // Draw District Boundaries & red serif labels (Study Area Map style)
         const districtsFC = window.AGRISHIELD_DISTRICTS;
         if (districtsFC && districtsFC.features) {
-            ctx.strokeStyle = "rgba(220, 38, 38, 0.45)";
-            ctx.lineWidth = 1;
+            ctx.strokeStyle = "rgba(220, 38, 38, 0.55)";
+            ctx.lineWidth = 1.1;
             districtsFC.features.forEach(feat => {
                 const g = feat.geometry;
                 if (!g || !g.coordinates) return;
                 const polys = g.type === "Polygon" ? [g.coordinates] : (g.type === "MultiPolygon" ? g.coordinates : []);
+                let sumX = 0, sumY = 0, cnt = 0;
                 polys.forEach(poly => {
                     const r = poly[0];
                     if (!r || r.length < 3) return;
@@ -162,16 +212,26 @@
                     r.forEach((pt, idx) => {
                         const [px, py] = project(pt[0], pt[1]);
                         if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+                        if (px >= padL && px <= padL + mapW && py >= padT && py <= padT + mapH) {
+                            sumX += px; sumY += py; cnt++;
+                        }
                     });
                     ctx.stroke();
                 });
+                const dName = feat.properties?.NAME_2 || feat.properties?.DISTRICT || feat.properties?.NAME;
+                if (dName && cnt > 0) {
+                    ctx.fillStyle = "#dc2626";
+                    ctx.font = "13px Georgia, 'Times New Roman', serif";
+                    ctx.textAlign = "center";
+                    ctx.fillText(String(dName), sumX / cnt, sumY / cnt);
+                }
             });
         }
 
         // Draw nearby Master Cadastre Parcels context if loaded
         const masterFC = window.AGRISHIELD_MASTER_PARCELS;
         if (masterFC && masterFC.features) {
-            ctx.strokeStyle = "rgba(14, 116, 144, 0.45)";
+            ctx.strokeStyle = "rgba(14, 116, 144, 0.55)";
             ctx.fillStyle = "rgba(56, 189, 248, 0.08)";
             ctx.lineWidth = 1;
             masterFC.features.forEach(feat => {
@@ -238,14 +298,14 @@
         }
         ctx.restore();
 
-        // Outer Map Frame Neatline + Graticule Ticks & DMS Labels on all 4 edges
+        // Outer Map Frame Neatline + Interior Graticule Ticks (no corner overlaps!)
         ctx.strokeStyle = "#000000";
         ctx.lineWidth = 1.6;
         ctx.strokeRect(padL, padT, mapW, mapH);
 
         ctx.fillStyle = "#0f172a";
         ctx.font = "10.5px Georgia, 'Times New Roman', serif";
-        for (let ix = 0; ix <= stepsX; ix++) {
+        for (let ix = 1; ix < stepsX; ix++) {
             const gx = padL + (mapW * ix) / stepsX;
             const lonVal = minLng + ((maxLng - minLng) * ix) / stepsX;
             const label = formatDMS(lonVal, false);
@@ -255,23 +315,34 @@
             ctx.fillText(label, gx, padT - 10);
             ctx.fillText(label, gx, padT + mapH + 17);
         }
-        for (let iy = 0; iy <= stepsY; iy++) {
+        for (let iy = 1; iy < stepsY; iy++) {
             const gy = padT + (mapH * iy) / stepsY;
             const latVal = maxLat - ((maxLat - minLat) * iy) / stepsY;
             const label = formatDMS(latVal, true);
             ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(padL - 6, gy); ctx.stroke();
             ctx.beginPath(); ctx.moveTo(padL + mapW, gy); ctx.lineTo(padL + mapW + 6, gy); ctx.stroke();
-            ctx.textAlign = "right";
-            ctx.fillText(label, padL - 9, gy + 3.5);
-            ctx.textAlign = "left";
-            ctx.fillText(label, padL + mapW + 9, gy + 3.5);
+
+            // Vertical rotated latitude labels on Left & Right margins (exact ArcGIS Pro/ArcMap style)
+            ctx.save();
+            ctx.translate(padL - 12, gy);
+            ctx.rotate(-Math.PI / 2);
+            ctx.textAlign = "center";
+            ctx.fillText(label, 0, 0);
+            ctx.restore();
+
+            ctx.save();
+            ctx.translate(padL + mapW + 17, gy);
+            ctx.rotate(Math.PI / 2);
+            ctx.textAlign = "center";
+            ctx.fillText(label, 0, 0);
+            ctx.restore();
         }
 
         // Top-Center Serif Title Card (ArcGIS Study Area Standard)
         const titleName = String(parcel.parcel_name || parcel.parcel_uid || "FARM PARCEL").toUpperCase();
         const subTitle = `${parcel.crop_type || "CASH CROP"} (${parcel.verified_hectares || parcel.area_ha || "--"} ha) — ${parcel.district || "ZIMBABWE"}`;
-        ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
-        ctx.fillRect(padL + mapW / 2 - 220, padT + 6, 440, 44);
+        ctx.fillStyle = "rgba(255, 255, 255, 0.90)";
+        ctx.fillRect(padL + mapW / 2 - 210, padT + 6, 420, 44);
         ctx.fillStyle = "#000000";
         ctx.textAlign = "center";
         ctx.font = "bold 16px Georgia, 'Times New Roman', serif";
@@ -282,14 +353,14 @@
         // Classic 8-Point Compass Rose (Top-Right)
         drawCompassRose(ctx, padL + mapW - 58, padT + 62, 28);
 
-        // Classic Alternating Black/White Segmented Scale Bar (Bottom-Center)
+        // Classic Alternating Black/White Segmented Scale Bar (Bottom-Center-Left, away from attribution)
         const midLat = (minLat + maxLat) / 2;
         const frameMeters = haversineMeters(midLat, minLng, midLat, maxLng);
-        const targetMeters = frameMeters * 0.28;
+        const targetMeters = frameMeters * 0.24;
         const niceSteps = [100, 200, 400, 500, 1000, 2000, 4000, 10000, 20000, 40000];
         const barMeters = niceSteps.reduce((prev, cur) => (Math.abs(cur - targetMeters) < Math.abs(prev - targetMeters) ? cur : prev), 500);
-        const barPx = Math.max(120, Math.min(260, (barMeters / frameMeters) * mapW));
-        const sx = padL + mapW / 2 - barPx / 2;
+        const barPx = Math.max(120, Math.min(230, (barMeters / frameMeters) * mapW));
+        const sx = padL + 225;
         const sy = padT + mapH - 36;
         const segW = barPx / 4;
         for (let s = 0; s < 4; s++) {
@@ -359,26 +430,26 @@
         ctx.fillStyle = "#000000";
         ctx.fillText("Districts Boundaries", legX + 40, legY + 106);
 
-        // Bottom-Right Spatial Reference & Attribution
+        // Bottom-Right Spatial Reference & Esri Attribution
         const cLat = (minLat + maxLat) / 2;
         const cLng = (minLng + maxLng) / 2;
         const arc = toArc1950Approx(cLat, cLng);
-        ctx.fillStyle = "#475569";
-        ctx.font = "10px Arial, sans-serif";
+        ctx.fillStyle = "#334155";
+        ctx.font = "9.5px Arial, sans-serif";
         ctx.textAlign = "right";
-        ctx.fillText(`AgriShield GIS | WGS84 & Arc 1950 UTM ${arc.zone}S (E ${arc.easting}m, N ${arc.northing}m)`, padL + mapW - 8, padT + mapH - 8);
+        ctx.fillText(`Esri World Hillshade | WGS84 & Arc 1950 UTM ${arc.zone}S`, padL + mapW - 10, padT + mapH - 10);
 
         return { dataUrl: canvas.toDataURL("image/png"), arc, cLat, cLng };
     }
 
-    function downloadMonitoringPDF(parcel, telemetry, caimexExplanation) {
+    async function downloadMonitoringPDF(parcel, telemetry, caimexExplanation) {
         if (!window.jspdf || !window.jspdf.jsPDF) {
             alert("PDF engine is still loading. Please try again in a moment.");
             return;
         }
         const { jsPDF } = window.jspdf;
         const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
-        const mapData = renderArcGISMapCanvas(parcel);
+        const mapData = await renderArcGISMapCanvas(parcel);
 
         // Formal Header
         doc.setFillColor(10, 17, 31);
