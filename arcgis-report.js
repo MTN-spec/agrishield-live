@@ -33,22 +33,80 @@
         return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     }
 
+    function formatDMS(deg, isLat) {
+        const hemi = isLat ? (deg < 0 ? "S" : "N") : (deg < 0 ? "W" : "E");
+        const abs = Math.abs(deg);
+        const d = Math.floor(abs);
+        const mFloat = (abs - d) * 60;
+        const m = Math.floor(mFloat);
+        const s = Math.round((mFloat - m) * 60);
+        if (s === 60) return `${d}°${String(m + 1).padStart(2, "0")}'00"${hemi}`;
+        return `${d}°${String(m).padStart(2, "0")}'${String(s).padStart(2, "0")}"${hemi}`;
+    }
+
+    function drawCompassRose(ctx, cx, cy, r) {
+        ctx.save();
+        // Minor diagonal points (NE, SE, SW, NW)
+        const minor = [45, 135, 225, 315];
+        minor.forEach(ang => {
+            const rad = (ang * Math.PI) / 180;
+            const pTip = [cx + Math.sin(rad) * (r * 0.65), cy - Math.cos(rad) * (r * 0.65)];
+            const radL = ((ang - 22) * Math.PI) / 180;
+            const radR = ((ang + 22) * Math.PI) / 180;
+            const pL = [cx + Math.sin(radL) * (r * 0.22), cy - Math.cos(radL) * (r * 0.22)];
+            const pR = [cx + Math.sin(radR) * (r * 0.22), cy - Math.cos(radR) * (r * 0.22)];
+            ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(pTip[0], pTip[1]); ctx.lineTo(pR[0], pR[1]); ctx.closePath();
+            ctx.fillStyle = "#0f172a"; ctx.fill();
+            ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(pTip[0], pTip[1]); ctx.lineTo(pL[0], pL[1]); ctx.closePath();
+            ctx.fillStyle = "#ffffff"; ctx.fill();
+            ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 0.8; ctx.stroke();
+        });
+        // Major cardinal points (N, E, S, W)
+        [0, 90, 180, 270].forEach(ang => {
+            const rad = (ang * Math.PI) / 180;
+            const pTip = [cx + Math.sin(rad) * r, cy - Math.cos(rad) * r];
+            const radL = ((ang - 22) * Math.PI) / 180;
+            const radR = ((ang + 22) * Math.PI) / 180;
+            const pL = [cx + Math.sin(radL) * (r * 0.24), cy - Math.cos(radL) * (r * 0.24)];
+            const pR = [cx + Math.sin(radR) * (r * 0.24), cy - Math.cos(radR) * (r * 0.24)];
+            ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(pTip[0], pTip[1]); ctx.lineTo(pR[0], pR[1]); ctx.closePath();
+            ctx.fillStyle = "#0f172a"; ctx.fill();
+            ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(pTip[0], pTip[1]); ctx.lineTo(pL[0], pL[1]); ctx.closePath();
+            ctx.fillStyle = "#ffffff"; ctx.fill();
+            ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 1; ctx.stroke();
+        });
+        ctx.fillStyle = "#0f172a";
+        ctx.font = "bold 12px Georgia, 'Times New Roman', serif";
+        ctx.textAlign = "center";
+        ctx.fillText("N", cx, cy - r - 6);
+        ctx.fillText("S", cx, cy + r + 14);
+        ctx.fillText("E", cx + r + 10, cy + 4);
+        ctx.fillText("W", cx - r - 11, cy + 4);
+        ctx.restore();
+    }
+
     function renderArcGISMapCanvas(parcel) {
         const canvas = document.createElement("canvas");
-        canvas.width = 1000;
-        canvas.height = 560;
+        canvas.width = 1100;
+        canvas.height = 660;
         const ctx = canvas.getContext("2d");
 
-        // Map sheet background
-        ctx.fillStyle = "#f8fafc";
+        // Classic white cartographic sheet
+        ctx.fillStyle = "#ffffff";
         ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-        const padL = 78, padR = 230, padT = 46, padB = 56;
+        const padL = 74, padR = 74, padT = 44, padB = 46;
         const mapW = canvas.width - padL - padR;
         const mapH = canvas.height - padT - padB;
 
-        // Data frame fill (dark earth imagery tone for crisp vector contrast)
-        ctx.fillStyle = "#0b1524";
+        // Subtle light topographic relief background inside data frame
+        ctx.fillStyle = "#f8fafc";
+        ctx.fillRect(padL, padT, mapW, mapH);
+        const grad = ctx.createLinearGradient(padL, padT, padL + mapW, padT + mapH);
+        grad.addColorStop(0, "rgba(226, 232, 240, 0.45)");
+        grad.addColorStop(0.5, "rgba(248, 250, 252, 0.2)");
+        grad.addColorStop(1, "rgba(203, 213, 225, 0.35)");
+        ctx.fillStyle = grad;
         ctx.fillRect(padL, padT, mapW, mapH);
 
         const ring = extractOuterRing(parcel.geometry);
@@ -58,10 +116,22 @@
             const lats = ring.map(pt => pt[1]);
             const rawMinLng = Math.min(...lngs), rawMaxLng = Math.max(...lngs);
             const rawMinLat = Math.min(...lats), rawMaxLat = Math.max(...lats);
-            const dx = Math.max(0.002, (rawMaxLng - rawMinLng) * 0.28);
-            const dy = Math.max(0.002, (rawMaxLat - rawMinLat) * 0.28);
+            const dx = Math.max(0.004, (rawMaxLng - rawMinLng) * 0.65);
+            const dy = Math.max(0.003, (rawMaxLat - rawMinLat) * 0.55);
             minLng = rawMinLng - dx; maxLng = rawMaxLng + dx;
             minLat = rawMinLat - dy; maxLat = rawMaxLat + dy;
+        }
+
+        // Preserve geographic aspect ratio inside map frame
+        const dataW = maxLng - minLng;
+        const dataH = maxLat - minLat;
+        const targetRatio = mapW / mapH;
+        if (dataW / dataH < targetRatio) {
+            const extra = (dataH * targetRatio - dataW) / 2;
+            minLng -= extra; maxLng += extra;
+        } else {
+            const extra = (dataW / targetRatio - dataH) / 2;
+            minLat -= extra; maxLat += extra;
         }
 
         const project = (lng, lat) => {
@@ -70,28 +140,57 @@
             return [x, y];
         };
 
-        // Graticule grid lines & coordinate ticks (ArcGIS Standard)
-        ctx.strokeStyle = "rgba(148, 163, 184, 0.22)";
-        ctx.lineWidth = 1;
-        ctx.fillStyle = "#334155";
-        ctx.font = "11px Arial, sans-serif";
-        const steps = 4;
-        for (let i = 0; i <= steps; i++) {
-            const gx = padL + (mapW * i) / steps;
-            const lonVal = minLng + ((maxLng - minLng) * i) / steps;
-            ctx.beginPath(); ctx.moveTo(gx, padT); ctx.lineTo(gx, padT + mapH); ctx.stroke();
-            ctx.textAlign = "center";
-            ctx.fillText(`${lonVal.toFixed(4)}°E`, gx, padT + mapH + 18);
-            ctx.fillText(`${lonVal.toFixed(4)}°E`, gx, padT - 10);
+        // Clip vector layers strictly inside the map neatline
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(padL, padT, mapW, mapH);
+        ctx.clip();
 
-            const gy = padT + (mapH * i) / steps;
-            const latVal = maxLat - ((maxLat - minLat) * i) / steps;
-            ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(padL + mapW, gy); ctx.stroke();
-            ctx.textAlign = "right";
-            ctx.fillText(`${Math.abs(latVal).toFixed(4)}°S`, padL - 8, gy + 4);
+        // Draw District Boundaries context if loaded
+        const districtsFC = window.AGRISHIELD_DISTRICTS;
+        if (districtsFC && districtsFC.features) {
+            ctx.strokeStyle = "rgba(220, 38, 38, 0.45)";
+            ctx.lineWidth = 1;
+            districtsFC.features.forEach(feat => {
+                const g = feat.geometry;
+                if (!g || !g.coordinates) return;
+                const polys = g.type === "Polygon" ? [g.coordinates] : (g.type === "MultiPolygon" ? g.coordinates : []);
+                polys.forEach(poly => {
+                    const r = poly[0];
+                    if (!r || r.length < 3) return;
+                    ctx.beginPath();
+                    r.forEach((pt, idx) => {
+                        const [px, py] = project(pt[0], pt[1]);
+                        if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+                    });
+                    ctx.stroke();
+                });
+            });
         }
 
-        // Draw farm polygon
+        // Draw nearby Master Cadastre Parcels context if loaded
+        const masterFC = window.AGRISHIELD_MASTER_PARCELS;
+        if (masterFC && masterFC.features) {
+            ctx.strokeStyle = "rgba(14, 116, 144, 0.45)";
+            ctx.fillStyle = "rgba(56, 189, 248, 0.08)";
+            ctx.lineWidth = 1;
+            masterFC.features.forEach(feat => {
+                const r = extractOuterRing(feat.geometry);
+                if (r.length < 3) return;
+                const lng0 = r[0][0], lat0 = r[0][1];
+                if (lng0 < minLng - 0.05 || lng0 > maxLng + 0.05 || lat0 < minLat - 0.05 || lat0 > maxLat + 0.05) return;
+                ctx.beginPath();
+                r.forEach((pt, idx) => {
+                    const [px, py] = project(pt[0], pt[1]);
+                    if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+                });
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+            });
+        }
+
+        // Draw Selected Study Area / Farm Boundary (Bold ArcGIS Standard)
         if (ring.length >= 3) {
             ctx.beginPath();
             ring.forEach((pt, idx) => {
@@ -100,106 +199,174 @@
                 else ctx.lineTo(px, py);
             });
             ctx.closePath();
-            ctx.fillStyle = "rgba(16, 185, 129, 0.28)";
+            ctx.fillStyle = "rgba(16, 185, 129, 0.22)";
             ctx.fill();
-            ctx.lineWidth = 3;
-            ctx.strokeStyle = "#fbbf24";
+            ctx.lineWidth = 2.8;
+            ctx.strokeStyle = "#000000";
             ctx.stroke();
 
-            // Vertex markers
-            ctx.fillStyle = "#ffffff";
-            ring.slice(0, -1).forEach(pt => {
+            // Green triangle vertex markers (classic ArcGIS settlement/station style)
+            ring.slice(0, -1).forEach((pt, idx) => {
+                if (idx % Math.max(1, Math.floor(ring.length / 18)) !== 0) return;
                 const [px, py] = project(pt[0], pt[1]);
-                ctx.beginPath(); ctx.arc(px, py, 3, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath();
+                ctx.moveTo(px, py - 5);
+                ctx.lineTo(px + 4.5, py + 3.5);
+                ctx.lineTo(px - 4.5, py + 3.5);
+                ctx.closePath();
+                ctx.fillStyle = "#22c55e";
+                ctx.fill();
+                ctx.strokeStyle = "#0f172a";
+                ctx.lineWidth = 0.8;
+                ctx.stroke();
             });
         }
 
-        // Map frame neatline
-        ctx.strokeStyle = "#0f172a";
-        ctx.lineWidth = 2;
+        // Graticule + Crosshair intersections inside map frame (ArcGIS Standard)
+        const stepsX = 6, stepsY = 4;
+        ctx.strokeStyle = "rgba(15, 23, 42, 0.35)";
+        ctx.lineWidth = 0.9;
+        for (let ix = 1; ix < stepsX; ix++) {
+            const gx = padL + (mapW * ix) / stepsX;
+            for (let iy = 1; iy < stepsY; iy++) {
+                const gy = padT + (mapH * iy) / stepsY;
+                ctx.beginPath();
+                ctx.moveTo(gx - 5, gy); ctx.lineTo(gx + 5, gy);
+                ctx.moveTo(gx, gy - 5); ctx.lineTo(gx, gy + 5);
+                ctx.stroke();
+            }
+        }
+        ctx.restore();
+
+        // Outer Map Frame Neatline + Graticule Ticks & DMS Labels on all 4 edges
+        ctx.strokeStyle = "#000000";
+        ctx.lineWidth = 1.6;
         ctx.strokeRect(padL, padT, mapW, mapH);
 
-        // North Arrow (Top-Right inside map frame)
-        const nx = padL + mapW - 34;
-        const ny = padT + 42;
-        ctx.fillStyle = "#ffffff";
-        ctx.beginPath();
-        ctx.moveTo(nx, ny - 22);
-        ctx.lineTo(nx + 10, ny + 8);
-        ctx.lineTo(nx, ny + 2);
-        ctx.lineTo(nx - 10, ny + 8);
-        ctx.closePath();
-        ctx.fill();
-        ctx.font = "bold 12px Arial, sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillText("N", nx, ny - 26);
+        ctx.fillStyle = "#0f172a";
+        ctx.font = "10.5px Georgia, 'Times New Roman', serif";
+        for (let ix = 0; ix <= stepsX; ix++) {
+            const gx = padL + (mapW * ix) / stepsX;
+            const lonVal = minLng + ((maxLng - minLng) * ix) / stepsX;
+            const label = formatDMS(lonVal, false);
+            ctx.beginPath(); ctx.moveTo(gx, padT); ctx.lineTo(gx, padT - 6); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(gx, padT + mapH); ctx.lineTo(gx, padT + mapH + 6); ctx.stroke();
+            ctx.textAlign = "center";
+            ctx.fillText(label, gx, padT - 10);
+            ctx.fillText(label, gx, padT + mapH + 17);
+        }
+        for (let iy = 0; iy <= stepsY; iy++) {
+            const gy = padT + (mapH * iy) / stepsY;
+            const latVal = maxLat - ((maxLat - minLat) * iy) / stepsY;
+            const label = formatDMS(latVal, true);
+            ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(padL - 6, gy); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(padL + mapW, gy); ctx.lineTo(padL + mapW + 6, gy); ctx.stroke();
+            ctx.textAlign = "right";
+            ctx.fillText(label, padL - 9, gy + 3.5);
+            ctx.textAlign = "left";
+            ctx.fillText(label, padL + mapW + 9, gy + 3.5);
+        }
 
-        // Dynamic Metric Scale Bar (Bottom-Left inside map frame)
+        // Top-Center Serif Title Card (ArcGIS Study Area Standard)
+        const titleName = String(parcel.parcel_name || parcel.parcel_uid || "FARM PARCEL").toUpperCase();
+        const subTitle = `${parcel.crop_type || "CASH CROP"} (${parcel.verified_hectares || parcel.area_ha || "--"} ha) — ${parcel.district || "ZIMBABWE"}`;
+        ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
+        ctx.fillRect(padL + mapW / 2 - 220, padT + 6, 440, 44);
+        ctx.fillStyle = "#000000";
+        ctx.textAlign = "center";
+        ctx.font = "bold 16px Georgia, 'Times New Roman', serif";
+        ctx.fillText(`STUDY AREA - ${titleName}`, padL + mapW / 2, padT + 25);
+        ctx.font = "bold 11px Georgia, 'Times New Roman', serif";
+        ctx.fillText(subTitle.toUpperCase(), padL + mapW / 2, padT + 42);
+
+        // Classic 8-Point Compass Rose (Top-Right)
+        drawCompassRose(ctx, padL + mapW - 58, padT + 62, 28);
+
+        // Classic Alternating Black/White Segmented Scale Bar (Bottom-Center)
         const midLat = (minLat + maxLat) / 2;
         const frameMeters = haversineMeters(midLat, minLng, midLat, maxLng);
-        const targetMeters = frameMeters * 0.25;
-        const niceSteps = [50, 100, 200, 500, 1000, 2000, 5000, 10000];
+        const targetMeters = frameMeters * 0.28;
+        const niceSteps = [100, 200, 400, 500, 1000, 2000, 4000, 10000, 20000, 40000];
         const barMeters = niceSteps.reduce((prev, cur) => (Math.abs(cur - targetMeters) < Math.abs(prev - targetMeters) ? cur : prev), 500);
-        const barPx = Math.max(40, Math.min(200, (barMeters / frameMeters) * mapW));
-        const sx = padL + 18;
-        const sy = padT + mapH - 22;
-        ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
-        ctx.fillRect(sx - 6, sy - 18, barPx + 24, 28);
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(sx, sy, barPx / 2, 5);
-        ctx.strokeStyle = "#ffffff";
-        ctx.lineWidth = 1;
-        ctx.strokeRect(sx + barPx / 2, sy, barPx / 2, 5);
-        ctx.font = "bold 10px Arial, sans-serif";
-        ctx.textAlign = "left";
-        ctx.fillText(barMeters >= 1000 ? `${(barMeters / 1000).toFixed(1)} km` : `${barMeters} m`, sx, sy - 5);
-
-        // Right-hand ArcGIS Legend & CRS Sidebar
-        const lx = padL + mapW + 16;
-        ctx.fillStyle = "#0f172a";
-        ctx.font = "bold 13px Arial, sans-serif";
-        ctx.textAlign = "left";
-        ctx.fillText("LEGEND & CRS", lx, padT + 16);
-
-        // Legend item 1
-        ctx.fillStyle = "rgba(16, 185, 129, 0.35)";
-        ctx.fillRect(lx, padT + 30, 22, 14);
-        ctx.strokeStyle = "#fbbf24";
-        ctx.lineWidth = 2;
-        ctx.strokeRect(lx, padT + 30, 22, 14);
-        ctx.fillStyle = "#1e293b";
+        const barPx = Math.max(120, Math.min(260, (barMeters / frameMeters) * mapW));
+        const sx = padL + mapW / 2 - barPx / 2;
+        const sy = padT + mapH - 36;
+        const segW = barPx / 4;
+        for (let s = 0; s < 4; s++) {
+            ctx.fillStyle = s % 2 === 0 ? "#000000" : "#ffffff";
+            ctx.fillRect(sx + s * segW, sy, segW, 7);
+            ctx.strokeStyle = "#000000";
+            ctx.lineWidth = 1;
+            ctx.strokeRect(sx + s * segW, sy, segW, 7);
+        }
+        ctx.fillStyle = "#000000";
         ctx.font = "11px Arial, sans-serif";
-        ctx.fillText("Monitored Parcel", lx + 30, padT + 41);
+        const useKm = barMeters >= 1000;
+        const unitLabel = useKm ? "Kilometers" : "Meters";
+        const maxVal = useKm ? barMeters / 1000 : barMeters;
+        ctx.textAlign = "center";
+        ctx.fillText("0", sx, sy + 20);
+        ctx.fillText(String(maxVal / 2), sx + barPx / 2, sy + 20);
+        ctx.fillText(String(maxVal), sx + barPx, sy + 20);
+        ctx.textAlign = "left";
+        ctx.fillText(unitLabel, sx + barPx + 8, sy + 8);
 
-        // Legend item 2
-        ctx.fillStyle = "#0b1524";
-        ctx.beginPath(); ctx.arc(lx + 11, padT + 62, 4, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = "#1e293b";
-        ctx.fillText("Surveyed Vertices", lx + 30, padT + 66);
+        // Mint-Teal Inset Legend Box (Bottom-Left, exact Study Area Map style)
+        const legX = padL + 2;
+        const legY = padT + mapH - 122;
+        const legW = 198;
+        const legH = 120;
+        ctx.fillStyle = "#7fe8c6";
+        ctx.fillRect(legX, legY, legW, legH);
+        ctx.strokeStyle = "#0f172a";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(legX, legY, legW, legH);
 
+        ctx.fillStyle = "#000000";
+        ctx.font = "bold 15px Arial, sans-serif";
+        ctx.textAlign = "left";
+        ctx.fillText("Legend", legX + 10, legY + 20);
+
+        // Legend 1: Green Triangle Vertices
+        ctx.beginPath();
+        ctx.moveTo(legX + 22, legY + 34);
+        ctx.lineTo(legX + 27, legY + 43);
+        ctx.lineTo(legX + 17, legY + 43);
+        ctx.closePath();
+        ctx.fillStyle = "#22c55e"; ctx.fill();
+        ctx.strokeStyle = "#000000"; ctx.lineWidth = 0.8; ctx.stroke();
+        ctx.fillStyle = "#000000";
+        ctx.font = "11px Georgia, 'Times New Roman', serif";
+        ctx.fillText("Surveyed GPS Vertices", legX + 40, legY + 42);
+
+        // Legend 2: Monitored Farm Boundary
+        ctx.fillStyle = "rgba(16, 185, 129, 0.3)";
+        ctx.fillRect(legX + 10, legY + 53, 24, 13);
+        ctx.strokeStyle = "#000000"; ctx.lineWidth = 2;
+        ctx.strokeRect(legX + 10, legY + 53, 24, 13);
+        ctx.fillStyle = "#000000";
+        ctx.fillText("Monitored Farm Boundary", legX + 40, legY + 63);
+
+        // Legend 3: Adjacent Cadastre Parcels
+        ctx.strokeStyle = "#0e7490"; ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.moveTo(legX + 10, legY + 82); ctx.lineTo(legX + 34, legY + 82); ctx.stroke();
+        ctx.fillStyle = "#000000";
+        ctx.fillText("Cadastre Parcels", legX + 40, legY + 85);
+
+        // Legend 4: District Boundaries
+        ctx.strokeStyle = "#dc2626"; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.moveTo(legX + 10, legY + 103); ctx.lineTo(legX + 34, legY + 103); ctx.stroke();
+        ctx.fillStyle = "#000000";
+        ctx.fillText("Districts Boundaries", legX + 40, legY + 106);
+
+        // Bottom-Right Spatial Reference & Attribution
         const cLat = (minLat + maxLat) / 2;
         const cLng = (minLng + maxLng) / 2;
         const arc = toArc1950Approx(cLat, cLng);
-        const crsLines = [
-            "SPATIAL REFERENCE:",
-            "Geo: WGS 84 (EPSG:4326)",
-            `Proj: Arc 1950 UTM ${arc.zone}S`,
-            `Centroid Lat: ${cLat.toFixed(5)}`,
-            `Centroid Lng: ${cLng.toFixed(5)}`,
-            `Easting: ${arc.easting} m`,
-            `Northing: ${arc.northing} m`,
-            `Verified Area: ${parcel.verified_hectares || parcel.area_ha || "--"} ha`
-        ];
-        ctx.font = "10.5px Arial, sans-serif";
-        crsLines.forEach((line, idx) => {
-            ctx.font = idx === 0 ? "bold 10.5px Arial, sans-serif" : "10.5px Arial, sans-serif";
-            ctx.fillText(line, lx, padT + 104 + idx * 18);
-        });
-
-        // Outer sheet neatline
-        ctx.strokeStyle = "#94a3b8";
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(8, 8, canvas.width - 16, canvas.height - 16);
+        ctx.fillStyle = "#475569";
+        ctx.font = "10px Arial, sans-serif";
+        ctx.textAlign = "right";
+        ctx.fillText(`AgriShield GIS | WGS84 & Arc 1950 UTM ${arc.zone}S (E ${arc.easting}m, N ${arc.northing}m)`, padL + mapW - 8, padT + mapH - 8);
 
         return { dataUrl: canvas.toDataURL("image/png"), arc, cLat, cLng };
     }
