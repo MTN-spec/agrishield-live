@@ -56,8 +56,18 @@
         };
     }
 
+    function flyToParcelBounds(bounds, maxZoom = 16) {
+        if (!map || !bounds || !bounds.isValid()) return;
+        map.flyToBounds(bounds, {
+            padding: [60, 60],
+            maxZoom,
+            duration: 2.6,
+            easeLinearity: 0.22
+        });
+    }
+
     function initMap() {
-        map = L.map("map", { zoomControl: false, preferCanvas: true }).setView([-18.34, 31.44], 9);
+        map = L.map("map", { zoomControl: false, preferCanvas: true }).setView([-19.0154, 29.1549], 6);
 
         // Enforce strict GIS z-index stacking: Admin (410) < Zim Parcels (430) < Farm Boundaries (460) < Insured (480)
         map.createPane("adminPane").style.zIndex = 410;
@@ -453,7 +463,7 @@
 
         if (p.geometry) {
             const bounds = L.geoJSON(p.geometry).getBounds();
-            if (fitMap) map.fitBounds(bounds, { padding: [50, 50] });
+            if (fitMap) flyToParcelBounds(bounds);
             const c = bounds.getCenter();
             fetchLiveWeather(c.lat, c.lng, `${p.parcel_name} (${p.district})`);
             if (p.agronomic_score == null) {
@@ -1161,7 +1171,7 @@
                     geometry: lp.geometry,
                     is_cadastre_only: true
                 }, false);
-                map.fitBounds(lyr.getBounds(), { padding: [50, 50] });
+                flyToParcelBounds(lyr.getBounds());
             });
             layers.push(lyr);
         });
@@ -1173,10 +1183,10 @@
 
         if (flyToFirst && layers.length > 0) {
             if (query) {
-                map.fitBounds(layers[0].getBounds(), { padding: [50, 50] });
+                flyToParcelBounds(layers[0].getBounds());
                 layers[0].openPopup();
             } else {
-                map.fitBounds(landBoundariesLayer.getBounds(), { padding: [30, 30] });
+                flyToParcelBounds(landBoundariesLayer.getBounds(), 10);
             }
         }
     }
@@ -1256,7 +1266,7 @@
                         geometry: feature.geometry,
                         is_cadastre_only: true
                     }, false);
-                    map.fitBounds(layer.getBounds(), { padding: [50, 50] });
+                    flyToParcelBounds(layer.getBounds());
                 });
             }
         }).addTo(zimFarmsLayer);
@@ -1266,7 +1276,7 @@
 
         if (flyToFirst && query && items.length > 0) {
             const firstBounds = bulkLayer.getBounds();
-            if (firstBounds.isValid()) map.fitBounds(firstBounds, { padding: [40, 40] });
+            if (firstBounds.isValid()) flyToParcelBounds(firstBounds, 12);
         }
     }
 
@@ -1351,7 +1361,7 @@
         await refreshHealth();
         await refreshFarmers();
         await refreshParcels();
-        await refreshLandBoundaries("", true);
+        await refreshLandBoundaries("", false);
         await refreshZimFarms("", false);
         await refreshPayouts();
     });
