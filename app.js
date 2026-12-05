@@ -6,7 +6,7 @@
  */
 (function () {
     const isLocal = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
-    const DEFAULT_API = isLocal ? "http://127.0.0.1:8001" : "https://api.agrishield.co.zw";
+    const DEFAULT_API = isLocal ? "http://127.0.0.1:8001" : "https://agrishield-geoai-api.onrender.com";
 
     function getApiBase() {
         const saved = localStorage.getItem("agrishield_api_base");
