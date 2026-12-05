@@ -2291,3 +2291,68 @@ body {
         overflow-y: auto;
     }
 }
+
+/* CAIMEX Interactive Results Popup */
+.caimex-modal-thread {
+    max-height: 240px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    border-radius: 12px;
+    background: rgba(7, 15, 28, 0.8);
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    margin-bottom: 12px;
+}
+
+.caimex-msg {
+    padding: 10px 12px;
+    border-radius: 10px;
+    font-size: 12.5px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+}
+
+.caimex-msg.user {
+    background: rgba(56, 189, 248, 0.14);
+    border: 1px solid rgba(56, 189, 248, 0.3);
+    color: #e0f2fe;
+    align-self: flex-end;
+    max-width: 90%;
+}
+
+.caimex-msg.ai {
+    background: rgba(16, 185, 129, 0.1);
+    border: 1px solid rgba(16, 185, 129, 0.3);
+    color: #ecfdf5;
+}
+
+.caimex-msg.error {
+    background: rgba(239, 68, 68, 0.12);
+    border: 1px solid rgba(239, 68, 68, 0.35);
+    color: #fecaca;
+}
+
+.caimex-chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 10px;
+}
+
+.caimex-chip-btn {
+    padding: 5px 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(56, 189, 248, 0.3);
+    background: rgba(56, 189, 248, 0.08);
+    color: #7dd3fc;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.caimex-chip-btn:hover {
+    background: rgba(56, 189, 248, 0.2);
+    border-color: #38bdf8;
+}

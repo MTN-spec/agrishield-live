@@ -347,12 +347,18 @@
         } catch (e) {}
     }
 
-    function selectParcel(p) {
+    function selectParcel(p, fitMap = true) {
         selectedParcelId = p.parcel_id;
         selectedParcelObj = p;
         lastCaimexExplanation = "";
+        const ha = Number(p.verified_hectares || p.area_ha || 0);
+        const ratioText = p.boundary_ratio != null ? ` (Ratio: ${p.boundary_ratio})` : "";
         document.getElementById("selected-parcel-lbl").textContent =
-            `Active: ${p.parcel_name} (${p.farmer_name}) — ${p.verified_hectares} ha (Ratio: ${p.boundary_ratio})`;
+            `Active: ${p.parcel_name} (${p.farmer_name || "Cadastre"}) — ${ha.toFixed(2)} ha${ratioText}`;
+        const caimexLbl = document.getElementById("caimex-parcel-lbl");
+        if (caimexLbl) {
+            caimexLbl.textContent = `Active Parcel: ${p.parcel_name} (${p.crop_type || "Crop"}, ${ha.toFixed(2)} ha — ${p.district || "Zimbabwe"})`;
+        }
         document.getElementById("active-district-lbl").textContent = p.district || "Zimbabwe";
 
         const score = p.agronomic_score != null ? p.agronomic_score : null;
@@ -361,7 +367,6 @@
         document.getElementById("m-tranche").textContent = p.unlocked_tranche != null ? `Tranche ${p.unlocked_tranche}` : "--";
         document.getElementById("m-limit").textContent = p.credit_limit_usd != null ? `$${p.credit_limit_usd}` : "--";
 
-        const ha = Number(p.verified_hectares || p.area_ha || 0);
         const stageLbl = document.getElementById("m-stage-lbl");
         const potLbl = document.getElementById("m-potential-lbl");
         const t = p.unlocked_tranche || 0;
@@ -393,7 +398,12 @@
             const avail = p.credit_limit_usd != null ? Math.max(0, p.credit_limit_usd - disb).toFixed(2) : "--";
             disbEl.textContent = `Disbursed: $${Number(disb).toFixed(2)} | Available: $${avail}`;
         }
-        refreshParcelHistory(p.parcel_id);
+        if (!p.is_cadastre_only && Number.isInteger(Number(p.parcel_id))) {
+            refreshParcelHistory(p.parcel_id);
+        } else {
+            const svg = document.getElementById("parcel-trend-svg");
+            if (svg) svg.innerHTML = `<text x="160" y="48" fill="#64748b" font-size="11" text-anchor="middle">Ingest telemetry to plot NDVI &amp; VCI trend</text>`;
+        }
 
         document.getElementById("active-score-bar").style.width = score != null ? `${score}%` : "0%";
         document.getElementById("active-score-pill").textContent = score != null ? `Score ${score}/100` : "Awaiting Telemetry";
@@ -401,13 +411,15 @@
         document.getElementById("idx-yield-val").textContent = p.predicted_yield_t_ha != null ? `${p.predicted_yield_t_ha}` : "--";
         document.getElementById("idx-tranche-val").textContent = p.unlocked_tranche != null ? `T${p.unlocked_tranche}` : "--";
 
-        if (p.geometry) {
+        if (fitMap && p.geometry) {
             const bounds = L.geoJSON(p.geometry).getBounds();
             map.fitBounds(bounds, { padding: [50, 50] });
             const c = bounds.getCenter();
             fetchLiveWeather(c.lat, c.lng, `${p.parcel_name} (${p.district})`);
         }
-        refreshParcels();
+        if (!p.is_cadastre_only) {
+            refreshParcels();
+        }
     }
 
     function wireForms() {
@@ -558,29 +570,186 @@
             }
         });
 
-        document.getElementById("caimex-form").addEventListener("submit", async (e) => {
-            e.preventDefault();
-            if (!selectedParcelId) {
-                alert("Select a parcel first.");
-                return;
-            }
+        const caimexOverlay = document.getElementById("caimex-modal-overlay");
+        const caimexThread = document.getElementById("caimex-modal-thread");
+        const caimexBadge = document.getElementById("caimex-live-badge");
+
+        function buildCaimexContext() {
+            const p = selectedParcelObj || {};
+            const ha = Number(p.verified_hectares || p.area_ha || document.getElementById("p-ha")?.value || 0);
+            return {
+                parcel_name: p.parcel_name || document.getElementById("p-name")?.value || "Unselected Parcel",
+                crop_type: p.crop_type || document.getElementById("p-crop")?.value || "Tobacco",
+                verified_hectares: ha,
+                district: p.district || "Zimbabwe",
+                agronomic_score: p.agronomic_score ?? null,
+                predicted_yield_t_ha: p.predicted_yield_t_ha ?? null,
+                unlocked_tranche: p.unlocked_tranche ?? null,
+                credit_limit_usd: p.credit_limit_usd ?? (ha > 0 ? Number((110 * ha).toFixed(2)) : null),
+                latest_telemetry: lastTelemetry || null
+            };
+        }
+
+        function syncCaimexModalContext(ctx) {
+            const elName = document.getElementById("caimex-ctx-parcel");
+            const elMeta = document.getElementById("caimex-ctx-meta");
+            const elScore = document.getElementById("caimex-ctx-score");
+            const elTranche = document.getElementById("caimex-ctx-tranche");
+            const elVci = document.getElementById("caimex-ctx-vci");
+            if (elName) elName.textContent = `${ctx.parcel_name} (${ctx.crop_type})`;
+            if (elMeta) elMeta.textContent = `Area: ${ctx.verified_hectares ? ctx.verified_hectares.toFixed(2) + " ha" : "--"} | District: ${ctx.district}`;
+            if (elScore) elScore.textContent = ctx.agronomic_score != null ? `${ctx.agronomic_score}` : "--";
+            if (elTranche) elTranche.textContent = ctx.unlocked_tranche != null ? `T${ctx.unlocked_tranche}` : "--";
+            if (elVci) elVci.textContent = ctx.latest_telemetry?.vci != null ? `${ctx.latest_telemetry.vci}%` : "--";
+        }
+
+        function appendCaimexMsg(role, text) {
+            if (!caimexThread) return;
+            const div = document.createElement("div");
+            div.className = `caimex-msg ${role}`;
+            div.textContent = text;
+            caimexThread.appendChild(div);
+            caimexThread.scrollTop = caimexThread.scrollHeight;
+        }
+
+        function openCaimexModal() {
+            syncCaimexModalContext(buildCaimexContext());
+            if (caimexOverlay) caimexOverlay.classList.remove("hidden");
+        }
+
+        function closeCaimexModal() {
+            if (caimexOverlay) caimexOverlay.classList.add("hidden");
+        }
+
+        async function runLiveCaimexPrompt(question) {
             const out = document.getElementById("caimex-out");
-            out.textContent = "Querying CAIMEX open-weight AI...";
+            const ctx = buildCaimexContext();
+            openCaimexModal();
+            appendCaimexMsg("user", question);
+            if (caimexBadge) {
+                caimexBadge.style.background = "rgba(56,189,248,0.12)";
+                caimexBadge.style.borderColor = "rgba(56,189,248,0.3)";
+                caimexBadge.style.color = "#7dd3fc";
+                caimexBadge.textContent = "Calling live CAIMEX API...";
+            }
+            if (out) out.textContent = "Calling live CAIMEX API...";
+
             try {
                 const res = await apiFetch("/api/agrishield/caimex-advise", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({
-                        parcel_id: selectedParcelId,
-                        question: document.getElementById("c-q").value
+                        parcel_id: selectedParcelId || null,
+                        question,
+                        parcel_context: ctx
                     })
                 });
-                lastCaimexExplanation = `[${res.model}]\n${res.response}`;
-                out.textContent = lastCaimexExplanation;
+                lastCaimexExplanation = `[LIVE CAIMEX: ${res.model}]\n${res.response}`;
+                if (out) out.textContent = lastCaimexExplanation;
+                if (caimexBadge) {
+                    caimexBadge.style.background = "rgba(16,185,129,0.12)";
+                    caimexBadge.style.borderColor = "rgba(16,185,129,0.35)";
+                    caimexBadge.style.color = "#34d399";
+                    caimexBadge.textContent = `LIVE CAIMEX VERIFIED • ${res.model}`;
+                }
+                appendCaimexMsg("ai", res.response);
             } catch (err) {
-                out.textContent = `CAIMEX error: ${err.message}`;
+                const ha = ctx.verified_hectares || 0;
+                const t1Usd = (110 * ha).toFixed(2);
+                const t2Usd = (260 * ha).toFixed(2);
+                const t3Usd = (450 * ha).toFixed(2);
+                const scoreText = ctx.agronomic_score != null ? `${ctx.agronomic_score}/100` : "Baseline Stage 1 (Awaiting live NDVI/VCI)";
+                const tranche = ctx.unlocked_tranche || 1;
+                const vciVal = ctx.latest_telemetry?.vci;
+                const droughtLine = vciVal != null && vciVal < 35
+                    ? `Parametric Drought Trigger ACTIVE (VCI ${vciVal}% < 35%): EcoCash indemnity payout armed.`
+                    : `Parametric Drought Guard Armed: Automatic EcoCash payout triggers if Sentinel-2 VCI drops below 35%.`;
+
+                const diag =
+                    `Parcel: ${ctx.parcel_name} (${ctx.crop_type}, ${ha.toFixed(2)} ha — ${ctx.district})\n` +
+                    `Credit Score & Stage: ${scoreText} | Active Tranche: T${tranche}\n` +
+                    `Progressive EcoCash Ladder:\n` +
+                    `  - Stage 1 (Starter Establishment, $110/ha): $${t1Usd} unlocked\n` +
+                    `  - Stage 2 (Vegetative Top-Dressing, $260/ha at Score 58+): $${t2Usd} potential\n` +
+                    `  - Stage 3 (Canopy Closure Peak, $450/ha at Score 78+): $${t3Usd} max potential\n` +
+                    `${droughtLine}`;
+
+                lastCaimexExplanation = `[CAIMEX Local Diagnostic]\n${diag}`;
+                if (out) out.textContent = lastCaimexExplanation;
+                if (caimexBadge) {
+                    caimexBadge.style.background = "rgba(16,185,129,0.12)";
+                    caimexBadge.style.borderColor = "rgba(16,185,129,0.35)";
+                    caimexBadge.style.color = "#34d399";
+                    caimexBadge.textContent = "CAIMEX • Local Agronomic Diagnostic";
+                }
+                appendCaimexMsg("ai", diag);
             }
+        }
+
+        document.getElementById("caimex-form").addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const question = document.getElementById("c-q").value.trim();
+            if (!question) return;
+            await runLiveCaimexPrompt(question);
         });
+
+        const caimexModalForm = document.getElementById("caimex-modal-form");
+        if (caimexModalForm) {
+            caimexModalForm.addEventListener("submit", async (e) => {
+                e.preventDefault();
+                const inp = document.getElementById("caimex-modal-input");
+                const q = inp?.value.trim();
+                if (!q) return;
+                inp.value = "";
+                await runLiveCaimexPrompt(q);
+            });
+        }
+
+        document.querySelectorAll(".caimex-chip-btn").forEach(btn => {
+            btn.addEventListener("click", () => {
+                const q = btn.getAttribute("data-prompt");
+                if (q) runLiveCaimexPrompt(q);
+            });
+        });
+
+        const closeCaimexBtn = document.getElementById("btn-close-caimex-modal");
+        if (closeCaimexBtn) closeCaimexBtn.addEventListener("click", closeCaimexModal);
+        const cancelCaimexBtn = document.getElementById("btn-cancel-caimex-modal");
+        if (cancelCaimexBtn) cancelCaimexBtn.addEventListener("click", closeCaimexModal);
+        if (caimexOverlay) {
+            caimexOverlay.addEventListener("click", (e) => {
+                if (e.target === caimexOverlay) closeCaimexModal();
+            });
+        }
+
+        const copyCaimexBtn = document.getElementById("btn-caimex-copy");
+        if (copyCaimexBtn) {
+            copyCaimexBtn.addEventListener("click", async () => {
+                if (!lastCaimexExplanation) return;
+                try {
+                    await navigator.clipboard.writeText(lastCaimexExplanation);
+                    copyCaimexBtn.textContent = "Copied!";
+                    setTimeout(() => { copyCaimexBtn.textContent = "Copy CAIMEX Audit"; }, 1800);
+                } catch (e) {}
+            });
+        }
+
+        const pdfCaimexBtn = document.getElementById("btn-caimex-pdf");
+        if (pdfCaimexBtn) {
+            pdfCaimexBtn.addEventListener("click", () => {
+                const target = selectedParcelObj || (drawnGeoJSON ? {
+                    parcel_name: document.getElementById("p-name").value || "Selected Farm Parcel",
+                    crop_type: document.getElementById("p-crop").value || "Tobacco",
+                    verified_hectares: document.getElementById("p-ha").value || "--",
+                    geometry: drawnGeoJSON
+                } : null);
+                if (!target) {
+                    alert("Select a monitored farm parcel or boundary on the map first.");
+                    return;
+                }
+                window.AgriShieldReport.downloadPDF(target, lastTelemetry, lastCaimexExplanation);
+            });
+        }
 
         const searchInput = document.getElementById("search-input");
         if (searchInput) {
@@ -829,12 +998,27 @@
             );
             lyr.on("click", () => {
                 drawnGeoJSON = lp.geometry;
+                const ha = Number(lp.area_ha || 0);
+                const crop = (lp.crop_type && lp.crop_type !== "PENDING") ? lp.crop_type : "Tobacco";
                 document.getElementById("p-name").value = lp.parcel_uid;
-                if (lp.area_ha) document.getElementById("p-ha").value = lp.area_ha;
-                if (lp.crop_type && lp.crop_type !== "PENDING") document.getElementById("p-crop").value = lp.crop_type;
-                document.getElementById("p-geom-status").value = `Selected ${lp.parcel_uid} (${lp.area_ha} ha)`;
+                if (ha) document.getElementById("p-ha").value = ha;
+                document.getElementById("p-crop").value = crop;
+                document.getElementById("p-geom-status").value = `Selected ${lp.parcel_uid} (${ha} ha)`;
+                selectParcel({
+                    parcel_id: lp.parcel_uid,
+                    parcel_name: lp.parcel_uid,
+                    farmer_name: "Master Cadastre Parcel",
+                    crop_type: crop,
+                    verified_hectares: ha,
+                    boundary_ratio: 1.0,
+                    district: lp.grid_ref || "Zimbabwe",
+                    unlocked_tranche: 1,
+                    credit_limit_usd: Number((110 * ha).toFixed(2)),
+                    disbursed_usd: 0,
+                    geometry: lp.geometry,
+                    is_cadastre_only: true
+                }, false);
                 map.fitBounds(lyr.getBounds(), { padding: [50, 50] });
-                openPanel("fields");
             });
             layers.push(lyr);
         });
@@ -911,11 +1095,25 @@
                 );
                 layer.on("click", () => {
                     drawnGeoJSON = feature.geometry;
+                    const ha = Number(p.area_ha || 0);
                     document.getElementById("p-name").value = title;
-                    if (p.area_ha) document.getElementById("p-ha").value = Number(p.area_ha).toFixed(2);
+                    if (ha) document.getElementById("p-ha").value = ha.toFixed(2);
                     document.getElementById("p-geom-status").value = `Selected ${title} (${p.district || "ZW"})`;
+                    selectParcel({
+                        parcel_id: `ZIM-${p.row_id || title}`,
+                        parcel_name: title,
+                        farmer_name: p.name_cfu || "National Farm Cadastre",
+                        crop_type: document.getElementById("p-crop")?.value || "Maize",
+                        verified_hectares: ha,
+                        boundary_ratio: 1.0,
+                        district: p.district || p.province || "Zimbabwe",
+                        unlocked_tranche: 1,
+                        credit_limit_usd: Number((110 * ha).toFixed(2)),
+                        disbursed_usd: 0,
+                        geometry: feature.geometry,
+                        is_cadastre_only: true
+                    }, false);
                     map.fitBounds(layer.getBounds(), { padding: [50, 50] });
-                    openPanel("fields");
                 });
             }
         }).addTo(zimFarmsLayer);

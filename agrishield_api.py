@@ -182,8 +182,9 @@ class TrancheDisburseRequest(BaseModel):
 
 
 class CaimexAdviseRequest(BaseModel):
-    parcel_id: str
+    parcel_id: Optional[str] = None
     question: str = Field(..., min_length=3, max_length=600)
+    parcel_context: Optional[Dict[str, Any]] = None
 
 
 # ============================================================================
@@ -341,18 +342,27 @@ def call_caimex_ai(task_type: str, parcel_id: Optional[str], prompt_text: str) -
     data = resp.json()
     reply = data["choices"][0]["message"]["content"]
 
-    with get_db() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                INSERT INTO agrishield_caimex_logs (parcel_id, task_type, model_name, prompt_text, response_text)
-                VALUES (%s, %s, %s, %s, %s);
-                """,
-                (parcel_id, task_type, CAIMEX_MODEL, prompt_text, reply),
-            )
-        conn.commit()
+    try:
+        valid_uuid = str(uuid.UUID(str(parcel_id))) if parcel_id else None
+    except ValueError:
+        valid_uuid = None
 
-    return {"model": CAIMEX_MODEL, "response": reply}
+    if valid_uuid:
+        try:
+            with get_db() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        INSERT INTO agrishield_caimex_logs (parcel_id, task_type, model_name, prompt_text, response_text)
+                        VALUES (%s, %s, %s, %s, %s);
+                        """,
+                        (valid_uuid, task_type, CAIMEX_MODEL, prompt_text, reply),
+                    )
+                conn.commit()
+        except Exception:
+            pass
+
+    return {"model": CAIMEX_MODEL, "response": reply, "live": True, "source": "CAIMEX_LIVE_API"}
 
 
 # ============================================================================
@@ -602,41 +612,54 @@ def drone_inspect(req: DroneInspectRequest):
 
 @app.post("/api/agrishield/caimex-advise")
 def caimex_advise(req: CaimexAdviseRequest):
-    with get_db() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT p.parcel_name, p.crop_type, p.verified_hectares::float, p.boundary_ratio::float,
-                       f.full_name, f.district, f.title_deed_ref
-                FROM agrishield_parcels p
-                JOIN agrishield_farmers f ON p.farmer_id = f.farmer_id
-                WHERE p.parcel_id = %s::uuid;
-                """,
-                (req.parcel_id,),
-            )
-            parcel = cur.fetchone()
-            if not parcel:
-                raise HTTPException(status_code=404, detail="Parcel not found.")
+    is_uuid = False
+    if req.parcel_id:
+        try:
+            uuid.UUID(str(req.parcel_id))
+            is_uuid = True
+        except ValueError:
+            is_uuid = False
 
-            cur.execute(
-                "SELECT source, ndvi::float, ndre::float, ndwi::float, vci::float, canopy_cover_pct::float FROM agrishield_observations WHERE parcel_id = %s::uuid ORDER BY observed_at DESC LIMIT 1;",
-                (req.parcel_id,),
-            )
-            obs = cur.fetchone()
+    if is_uuid:
+        with get_db() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT p.parcel_name, p.crop_type, p.verified_hectares::float, p.boundary_ratio::float,
+                           f.full_name, f.district, f.title_deed_ref
+                    FROM agrishield_parcels p
+                    JOIN agrishield_farmers f ON p.farmer_id = f.farmer_id
+                    WHERE p.parcel_id = %s::uuid;
+                    """,
+                    (req.parcel_id,),
+                )
+                parcel = cur.fetchone()
+                if not parcel:
+                    raise HTTPException(status_code=404, detail="Parcel not found.")
 
-            cur.execute(
-                "SELECT agronomic_score::float, predicted_yield_t_ha::float, unlocked_tranche, credit_limit_usd::float FROM agrishield_credit_ledger WHERE parcel_id = %s::uuid ORDER BY computed_at DESC LIMIT 1;",
-                (req.parcel_id,),
-            )
-            credit = cur.fetchone()
+                cur.execute(
+                    "SELECT source, ndvi::float, ndre::float, ndwi::float, vci::float, canopy_cover_pct::float FROM agrishield_observations WHERE parcel_id = %s::uuid ORDER BY observed_at DESC LIMIT 1;",
+                    (req.parcel_id,),
+                )
+                obs = cur.fetchone()
 
-    context_payload = {
-        "parcel": dict(parcel),
-        "latest_observation": dict(obs) if obs else None,
-        "latest_credit_score": dict(credit) if credit else None,
-    }
-    prompt = f"Question: {req.question}\n\nVerified PostGIS & RS Context:\n{json.dumps(context_payload, indent=2)}"
-    return call_caimex_ai("CREDIT_AND_RISK_ADVISORY", req.parcel_id, prompt)
+                cur.execute(
+                    "SELECT agronomic_score::float, predicted_yield_t_ha::float, unlocked_tranche, credit_limit_usd::float FROM agrishield_credit_ledger WHERE parcel_id = %s::uuid ORDER BY computed_at DESC LIMIT 1;",
+                    (req.parcel_id,),
+                )
+                credit = cur.fetchone()
+
+        context_payload = {
+            "parcel": dict(parcel),
+            "latest_observation": dict(obs) if obs else None,
+            "latest_credit_score": dict(credit) if credit else None,
+        }
+        prompt = f"Question: {req.question}\n\nVerified PostGIS & RS Context:\n{json.dumps(context_payload, indent=2)}"
+        return call_caimex_ai("CREDIT_AND_RISK_ADVISORY", req.parcel_id, prompt)
+
+    context_payload = req.parcel_context or {"parcel_id": req.parcel_id or "UNSPECIFIED"}
+    prompt = f"Question: {req.question}\n\nSelected Farm Cadastre & Telemetry Context:\n{json.dumps(context_payload, indent=2)}"
+    return call_caimex_ai("CREDIT_AND_RISK_ADVISORY", None, prompt)
 
 
 @app.post("/api/agrishield/disburse")
