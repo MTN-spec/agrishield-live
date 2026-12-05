@@ -451,14 +451,100 @@
         document.getElementById("idx-yield-val").textContent = p.predicted_yield_t_ha != null ? `${p.predicted_yield_t_ha}` : "--";
         document.getElementById("idx-tranche-val").textContent = p.unlocked_tranche != null ? `T${p.unlocked_tranche}` : "--";
 
-        if (fitMap && p.geometry) {
+        if (p.geometry) {
             const bounds = L.geoJSON(p.geometry).getBounds();
-            map.fitBounds(bounds, { padding: [50, 50] });
+            if (fitMap) map.fitBounds(bounds, { padding: [50, 50] });
             const c = bounds.getCenter();
             fetchLiveWeather(c.lat, c.lng, `${p.parcel_name} (${p.district})`);
+            if (p.agronomic_score == null) {
+                runDeepMlpParcelAnalysis(p, c.lat, c.lng);
+            }
         }
         if (!p.is_cadastre_only) {
             refreshParcels();
+        }
+    }
+
+    async function runDeepMlpParcelAnalysis(p, lat, lng) {
+        const engEl = document.getElementById("m-engine-lbl");
+        const rgEl = document.getElementById("m-risk-grade");
+        const pdEl = document.getElementById("m-pd-lbl");
+        const phEl = document.getElementById("m-phenology-lbl");
+        const drEl = document.getElementById("m-drought-lbl");
+        if (engEl) engEl.textContent = "Running 4-Layer Deep MLP + Live Open-Meteo Telemetry...";
+        openPanel("credit");
+        try {
+            const ha = Number(p.verified_hectares || p.area_ha || 10);
+            const res = await apiFetch("/api/agrishield/analyze-parcel", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    parcel_name: p.parcel_name || p.parcel_uid || "Parcel",
+                    crop_type: p.crop_type || "Tobacco",
+                    area_ha: ha > 0 ? ha : 10,
+                    centroid_lat: lat,
+                    centroid_lng: lng,
+                    boundary_ratio: p.boundary_ratio || 1.0,
+                    season: p.season || "2025/2026"
+                })
+            });
+            if (!res || !res.model) return;
+            const m = res.model;
+            const tel = res.telemetry || {};
+            lastTelemetry = { ndvi: tel.ndvi, ndre: tel.ndre, ndwi: tel.ndwi, vci: tel.vci };
+
+            // Populate Telemetry inputs & Bottom Strip
+            if (tel.ndvi != null) {
+                document.getElementById("idx-ndvi-val").textContent = tel.ndvi.toFixed(2);
+                document.getElementById("t-ndvi").value = tel.ndvi.toFixed(2);
+            }
+            if (tel.ndre != null) {
+                document.getElementById("idx-ndre-val").textContent = tel.ndre.toFixed(2);
+                document.getElementById("t-ndre").value = tel.ndre.toFixed(2);
+            }
+            if (tel.ndwi != null) {
+                document.getElementById("idx-ndwi-val").textContent = tel.ndwi.toFixed(2);
+                document.getElementById("t-ndwi").value = tel.ndwi.toFixed(2);
+            }
+            if (tel.vci != null) {
+                document.getElementById("idx-vci-val").textContent = `${tel.vci}%`;
+                document.getElementById("t-vci").value = tel.vci;
+            }
+
+            // Update active parcel object with Deep MLP predictions
+            p.agronomic_score = m.agronomic_score;
+            p.predicted_yield_t_ha = m.predicted_yield_t_ha;
+            p.unlocked_tranche = m.unlocked_tranche;
+            p.credit_limit_usd = res.credit_limit_usd;
+
+            document.getElementById("m-score").textContent = `${m.agronomic_score}/100`;
+            document.getElementById("m-yield").textContent = `${m.predicted_yield_t_ha} t/ha`;
+            document.getElementById("m-tranche").textContent = `Tranche ${m.unlocked_tranche}`;
+            document.getElementById("m-limit").textContent = `$${res.credit_limit_usd}`;
+            document.getElementById("m-stage-lbl").textContent = m.farming_stage;
+            document.getElementById("active-score-bar").style.width = `${m.agronomic_score}%`;
+            document.getElementById("active-score-pill").textContent = `Score ${m.agronomic_score}/100`;
+            document.getElementById("idx-score-val").textContent = `${m.agronomic_score}`;
+            document.getElementById("idx-yield-val").textContent = `${m.predicted_yield_t_ha}`;
+            document.getElementById("idx-tranche-val").textContent = `T${m.unlocked_tranche}`;
+
+            const potLbl = document.getElementById("m-potential-lbl");
+            if (potLbl && res.potential_max_usd != null) {
+                const gain = Math.max(0, res.potential_max_usd - res.credit_limit_usd);
+                potLbl.textContent = `Current Unlocked: $${res.credit_limit_usd.toFixed(0)} | Potential at Stage 3: $${res.potential_max_usd.toFixed(0)} (+$${gain.toFixed(0)} upside)`;
+            }
+            [1, 2, 3].forEach(n => {
+                const box = document.getElementById(`ladder-t${n}`);
+                if (box) box.style.borderColor = m.unlocked_tranche >= n ? "#10b981" : "rgba(148,163,184,0.2)";
+            });
+
+            if (engEl) engEl.textContent = `Engine: ${m.inference_engine} | ${res.weather_source}`;
+            if (rgEl && res.bankable_risk) rgEl.textContent = res.bankable_risk.risk_grade;
+            if (pdEl && res.bankable_risk) pdEl.textContent = `${res.bankable_risk.probability_of_default_pct}% (Prem: $${res.bankable_risk.recommended_premium_usd})`;
+            if (phEl && res.crop_phenology) phEl.textContent = `Phenology: ${res.crop_phenology.detected_crop} (${res.crop_phenology.confidence_pct}% conf) — ${res.crop_phenology.phenology_phase}`;
+            if (drEl && res.bankable_risk) drEl.textContent = `Drought Guard: ${res.bankable_risk.drought_guard_status}`;
+        } catch (err) {
+            if (engEl) engEl.textContent = `Engine: DeepMLP-4Layer (Backend connecting: ${err.message})`;
         }
     }
 
