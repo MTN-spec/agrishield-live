@@ -9,6 +9,25 @@
  * ============================================================================
  */
 (function () {
+    const CROP_PALETTE = {
+        Tobacco:    { fill: "rgba(245, 158, 11, 0.36)", stroke: "#b45309", label: "Tobacco" },
+        Maize:      { fill: "rgba(16, 185, 129, 0.36)", stroke: "#047857", label: "Maize" },
+        Soybeans:   { fill: "rgba(132, 204, 22, 0.36)", stroke: "#4d7c0f", label: "Soybeans" },
+        Wheat:      { fill: "rgba(234, 179, 8, 0.38)",  stroke: "#a16207", label: "Wheat" },
+        Cotton:     { fill: "rgba(56, 189, 248, 0.36)", stroke: "#0369a1", label: "Cotton" },
+        Groundnuts: { fill: "rgba(249, 115, 22, 0.36)", stroke: "#c2410c", label: "Groundnuts" }
+    };
+
+    function getCropStyle(cropRaw) {
+        const s = String(cropRaw || "Tobacco").toLowerCase();
+        if (s.includes("maize")) return CROP_PALETTE.Maize;
+        if (s.includes("soy")) return CROP_PALETTE.Soybeans;
+        if (s.includes("wheat")) return CROP_PALETTE.Wheat;
+        if (s.includes("cotton")) return CROP_PALETTE.Cotton;
+        if (s.includes("groundnut")) return CROP_PALETTE.Groundnuts;
+        return CROP_PALETTE.Tobacco;
+    }
+
     function toArc1950Approx(lat, lng) {
         const zone = lng >= 30 ? 36 : 35;
         const lon0 = zone === 36 ? 33.0 : 27.0;
@@ -97,7 +116,7 @@
         const span = Math.max(0.001, maxLng - minLng);
         const targetTiles = mapW / 256;
         const z = Math.round(Math.log2((360 / span) * targetTiles));
-        return Math.max(8, Math.min(15, z));
+        return Math.max(8, Math.min(14, z));
     }
 
     function loadImageCORS(url) {
@@ -166,7 +185,7 @@
         ctx.rect(padL, padT, mapW, mapH);
         ctx.clip();
 
-        // Fetch & draw real Esri ArcGIS World Hillshade tiles
+        // Fetch & draw real Esri ArcGIS World Topo Map tiles (no "Map data not yet available" watermarks)
         const z = pickTileZoom(minLng, maxLng, mapW);
         const tl = lngLatToTile(minLng, maxLat, z);
         const br = lngLatToTile(maxLng, minLat, z);
@@ -176,7 +195,7 @@
         if ((tx1 - tx0 + 1) * (ty1 - ty0 + 1) <= 30) {
             for (let tx = tx0; tx <= tx1; tx++) {
                 for (let ty = ty0; ty <= ty1; ty++) {
-                    const url = `https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/tile/${z}/${ty}/${tx}`;
+                    const url = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/${z}/${ty}/${tx}`;
                     tileJobs.push(loadImageCORS(url).then(img => ({ img, tx, ty })));
                 }
             }
@@ -189,7 +208,7 @@
                 const dy = padT + ((ty - tl.y) / spanY) * mapH;
                 const dw = (1 / spanX) * mapW + 1;
                 const dh = (1 / spanY) * mapH + 1;
-                ctx.globalAlpha = 0.72;
+                ctx.globalAlpha = 0.55;
                 ctx.drawImage(img, dx, dy, dw, dh);
                 ctx.globalAlpha = 1.0;
             });
@@ -250,7 +269,9 @@
             });
         }
 
-        // Draw Selected Study Area / Farm Boundary (Bold ArcGIS Standard)
+        const cropStyle = getCropStyle(parcel.crop_type);
+
+        // Draw Selected Study Area / Farm Boundary (Crop-Specific Internal Color + Bold ArcGIS Outline)
         if (ring.length >= 3) {
             ctx.beginPath();
             ring.forEach((pt, idx) => {
@@ -259,7 +280,7 @@
                 else ctx.lineTo(px, py);
             });
             ctx.closePath();
-            ctx.fillStyle = "rgba(16, 185, 129, 0.22)";
+            ctx.fillStyle = cropStyle.fill;
             ctx.fill();
             ctx.lineWidth = 2.8;
             ctx.strokeStyle = "#000000";
@@ -410,13 +431,13 @@
         ctx.font = "11px Georgia, 'Times New Roman', serif";
         ctx.fillText("Surveyed GPS Vertices", legX + 40, legY + 42);
 
-        // Legend 2: Monitored Farm Boundary
-        ctx.fillStyle = "rgba(16, 185, 129, 0.3)";
+        // Legend 2: Monitored Farm Boundary (Crop-Specific Color)
+        ctx.fillStyle = cropStyle.fill;
         ctx.fillRect(legX + 10, legY + 53, 24, 13);
         ctx.strokeStyle = "#000000"; ctx.lineWidth = 2;
         ctx.strokeRect(legX + 10, legY + 53, 24, 13);
         ctx.fillStyle = "#000000";
-        ctx.fillText("Monitored Farm Boundary", legX + 40, legY + 63);
+        ctx.fillText(`Monitored ${cropStyle.label}`, legX + 40, legY + 63);
 
         // Legend 3: Adjacent Cadastre Parcels
         ctx.strokeStyle = "#0e7490"; ctx.lineWidth = 1.4;

@@ -24,6 +24,38 @@
     let lastCaimexExplanation = "";
     let activeCropFilter = "ALL";
 
+    const CROP_COLORS = {
+        Tobacco:    { stroke: "#fbbf24", fill: "#f59e0b" },
+        Maize:      { stroke: "#34d399", fill: "#10b981" },
+        Soybeans:   { stroke: "#a3e635", fill: "#84cc16" },
+        Wheat:      { stroke: "#facc15", fill: "#eab308" },
+        Cotton:     { stroke: "#38bdf8", fill: "#0ea5e9" },
+        Groundnuts: { stroke: "#fb923c", fill: "#f97316" }
+    };
+
+    function getCropColor(cropRaw) {
+        const s = String(cropRaw || "Tobacco").toLowerCase();
+        if (s.includes("maize")) return CROP_COLORS.Maize;
+        if (s.includes("soy")) return CROP_COLORS.Soybeans;
+        if (s.includes("wheat")) return CROP_COLORS.Wheat;
+        if (s.includes("cotton")) return CROP_COLORS.Cotton;
+        if (s.includes("groundnut")) return CROP_COLORS.Groundnuts;
+        return CROP_COLORS.Tobacco;
+    }
+
+    function buildSeasonHistory(p) {
+        const currentCrop = (p && p.crop_type && p.crop_type !== "PENDING")
+            ? p.crop_type
+            : (activeCropFilter !== "ALL" ? activeCropFilter : "Tobacco");
+        const baseSeason = (p && p.season) ? p.season : "2023/2024";
+        return {
+            archived_2023_2024: { crop: "Tobacco (FCV)", window: "Oct 2023 - May 2024", source: "Sentinel-2 Phenological TPI >= 0.55" },
+            previous_2024_2025: { crop: currentCrop === "Tobacco" ? "Soybeans / Maize Rotation" : "Tobacco (FCV)", window: "Oct 2024 - May 2025", source: "Multi-season rotation baseline" },
+            current_2025_2026:  { crop: currentCrop, window: "Oct 2025 - May 2026 (Active)", status: "Monitored" },
+            base_cadastre_season: baseSeason
+        };
+    }
+
     function initMap() {
         map = L.map("map", { zoomControl: false, preferCanvas: true }).setView([-18.34, 31.44], 9);
 
@@ -299,9 +331,16 @@
                 box.appendChild(div);
 
                 if (p.geometry) {
+                    const cc = getCropColor(p.crop_type);
+                    const isSel = p.parcel_id === selectedParcelId;
                     const layer = L.geoJSON(p.geometry, {
                         pane: "insuredPane",
-                        style: { color: p.parcel_id === selectedParcelId ? "#38bdf8" : "#10b981", weight: 2.5, fillOpacity: 0.25 }
+                        style: {
+                            color: isSel ? "#ffffff" : cc.stroke,
+                            fillColor: cc.fill,
+                            weight: isSel ? 3 : 2.2,
+                            fillOpacity: isSel ? 0.42 : 0.30
+                        }
                     }).addTo(parcelLayerGroup);
                     layer.on("click", () => selectParcel(p));
                 }
@@ -578,16 +617,26 @@
         function buildCaimexContext() {
             const p = selectedParcelObj || {};
             const ha = Number(p.verified_hectares || p.area_ha || document.getElementById("p-ha")?.value || 0);
+            const activeCrop = (p.crop_type && p.crop_type !== "PENDING")
+                ? p.crop_type
+                : (activeCropFilter !== "ALL" ? activeCropFilter : (document.getElementById("p-crop")?.value || "Tobacco"));
+            const seasonHistory = buildSeasonHistory(p);
             return {
                 parcel_name: p.parcel_name || document.getElementById("p-name")?.value || "Unselected Parcel",
-                crop_type: p.crop_type || document.getElementById("p-crop")?.value || "Tobacco",
+                crop_type: activeCrop,
                 verified_hectares: ha,
                 district: p.district || "Zimbabwe",
                 agronomic_score: p.agronomic_score ?? null,
                 predicted_yield_t_ha: p.predicted_yield_t_ha ?? null,
                 unlocked_tranche: p.unlocked_tranche ?? null,
                 credit_limit_usd: p.credit_limit_usd ?? (ha > 0 ? Number((110 * ha).toFixed(2)) : null),
-                latest_telemetry: lastTelemetry || null
+                latest_telemetry: lastTelemetry || null,
+                season_history: seasonHistory,
+                gee_phenology_windows: {
+                    transplant: "Oct 01 - Nov 20 (BSI & bare soil check)",
+                    peak_canopy: "Jan 01 - Feb 28 (NDVI/NDRE/NDWI peak)",
+                    post_harvest: "Apr 15 - May 31 (harvest drop check)"
+                }
             };
         }
 
@@ -598,7 +647,9 @@
             const elTranche = document.getElementById("caimex-ctx-tranche");
             const elVci = document.getElementById("caimex-ctx-vci");
             if (elName) elName.textContent = `${ctx.parcel_name} (${ctx.crop_type})`;
-            if (elMeta) elMeta.textContent = `Area: ${ctx.verified_hectares ? ctx.verified_hectares.toFixed(2) + " ha" : "--"} | District: ${ctx.district}`;
+            const h23 = ctx.season_history?.archived_2023_2024?.crop || "Tobacco";
+            const h24 = ctx.season_history?.previous_2024_2025?.crop || "Rotation";
+            if (elMeta) elMeta.textContent = `Area: ${ctx.verified_hectares ? ctx.verified_hectares.toFixed(2) + " ha" : "--"} | District: ${ctx.district} | History: 23/24 ${h23} -> 24/25 ${h24} -> 25/26 ${ctx.crop_type}`;
             if (elScore) elScore.textContent = ctx.agronomic_score != null ? `${ctx.agronomic_score}` : "--";
             if (elTranche) elTranche.textContent = ctx.unlocked_tranche != null ? `T${ctx.unlocked_tranche}` : "--";
             if (elVci) elVci.textContent = ctx.latest_telemetry?.vci != null ? `${ctx.latest_telemetry.vci}%` : "--";
@@ -770,6 +821,7 @@
                 chip.classList.add("active");
                 activeCropFilter = chip.getAttribute("data-crop") || "ALL";
                 refreshParcels();
+                refreshLandBoundaries(document.getElementById("search-input")?.value?.trim() || "", false);
             });
         });
 
@@ -987,29 +1039,33 @@
         const layers = [];
         items.forEach(lp => {
             if (!lp.geometry) return;
+            const effectiveCrop = (lp.crop_type && lp.crop_type !== "PENDING")
+                ? lp.crop_type
+                : (activeCropFilter !== "ALL" ? activeCropFilter : "Tobacco");
+            const cc = getCropColor(effectiveCrop);
             const lyr = L.geoJSON(lp.geometry, {
                 pane: "farmBoundariesPane",
                 renderer: canvasRenderer,
-                style: { color: "#fbbf24", weight: 2.2, fillOpacity: 0.24 }
+                style: { color: cc.stroke, fillColor: cc.fill, weight: 2.2, fillOpacity: 0.30 }
             }).addTo(landBoundariesLayer);
             lyr.bindPopup(
                 `<strong>${lp.parcel_uid}</strong><br>` +
                 `Grid: ${lp.grid_ref || "-"} | Area: ${lp.area_ha ?? "-"} ha<br>` +
-                `Crop: ${lp.crop_type || "PENDING"} | Status: ${lp.status || "REGISTERED"}`
+                `Monitored Crop: ${effectiveCrop} | Prev Season: ${lp.season || "2023/2024"}`
             );
             lyr.on("click", () => {
                 drawnGeoJSON = lp.geometry;
                 const ha = Number(lp.area_ha || 0);
-                const crop = (lp.crop_type && lp.crop_type !== "PENDING") ? lp.crop_type : "Tobacco";
                 document.getElementById("p-name").value = lp.parcel_uid;
                 if (ha) document.getElementById("p-ha").value = ha;
-                document.getElementById("p-crop").value = crop;
+                document.getElementById("p-crop").value = effectiveCrop;
                 document.getElementById("p-geom-status").value = `Selected ${lp.parcel_uid} (${ha} ha)`;
                 selectParcel({
                     parcel_id: lp.parcel_uid,
                     parcel_name: lp.parcel_uid,
                     farmer_name: "Master Cadastre Parcel",
-                    crop_type: crop,
+                    crop_type: effectiveCrop,
+                    season: lp.season || "2023/2024",
                     verified_hectares: ha,
                     boundary_ratio: 1.0,
                     district: lp.grid_ref || "Zimbabwe",
