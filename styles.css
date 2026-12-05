@@ -2294,12 +2294,13 @@ body {
 
 /* CAIMEX Interactive Results Popup */
 .caimex-modal-thread {
-    max-height: 240px;
+    flex: 1;
+    min-height: 360px;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    padding: 12px;
+    gap: 12px;
+    padding: 14px 16px;
     border-radius: 12px;
     background: rgba(7, 15, 28, 0.8);
     border: 1px solid rgba(148, 163, 184, 0.2);
@@ -2307,10 +2308,10 @@ body {
 }
 
 .caimex-msg {
-    padding: 10px 12px;
+    padding: 12px 14px;
     border-radius: 10px;
-    font-size: 12.5px;
-    line-height: 1.5;
+    font-size: 13.5px;
+    line-height: 1.6;
     white-space: pre-wrap;
 }
 
