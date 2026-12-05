@@ -236,10 +236,11 @@
         try {
             const h = await apiFetch("/api/agrishield/health");
             if (h.database_connected) {
+                const totalParcels = (h.counts.parcels || 0) + (h.counts.land_parcels || 0) + (h.counts.zimbabwe_farms || 0);
                 dbPill.className = "status-pill";
-                dbPill.textContent = `PostGIS Live (${h.counts.parcels || 0} Parcels)`;
+                dbPill.textContent = `PostGIS Live (${totalParcels.toLocaleString()} Parcels)`;
                 document.getElementById("a-farmers").textContent = h.counts.farmers ?? 0;
-                document.getElementById("a-parcels").textContent = h.counts.parcels ?? 0;
+                document.getElementById("a-parcels").textContent = totalParcels.toLocaleString();
             } else {
                 dbPill.className = "status-pill offline";
                 dbPill.textContent = "PostGIS Disconnected";

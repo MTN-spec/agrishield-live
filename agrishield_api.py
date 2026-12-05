@@ -391,6 +391,10 @@ def health():
                     counts["farmers"] = cur.fetchone()["c"]
                     cur.execute("SELECT COUNT(*) AS c FROM agrishield_parcels;")
                     counts["parcels"] = cur.fetchone()["c"]
+                    cur.execute("SELECT COUNT(*) AS c FROM agrishield_land_parcels;")
+                    counts["land_parcels"] = cur.fetchone()["c"]
+                    cur.execute("SELECT COUNT(*) AS c FROM agrishield_zimbabwe_farms;")
+                    counts["zimbabwe_farms"] = cur.fetchone()["c"]
                     cur.execute("SELECT COUNT(*) AS c FROM agrishield_parametric_payouts;")
                     counts["payouts"] = cur.fetchone()["c"]
             db_ok = True
