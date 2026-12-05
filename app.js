@@ -543,6 +543,12 @@
                 const gain = Math.max(0, res.potential_max_usd - res.credit_limit_usd);
                 potLbl.textContent = `Current Unlocked: $${res.credit_limit_usd.toFixed(0)} | Potential at Stage 3: $${res.potential_max_usd.toFixed(0)} (+$${gain.toFixed(0)} upside)`;
             }
+            const disbEl = document.getElementById("m-disbursed-lbl");
+            if (disbEl) {
+                const disb = Number(p.disbursed_usd || 0);
+                const avail = Math.max(0, Number(res.credit_limit_usd) - disb).toFixed(2);
+                disbEl.textContent = `Disbursed: $${disb.toFixed(2)} | Available: $${avail}`;
+            }
             [1, 2, 3].forEach(n => {
                 const box = document.getElementById(`ladder-t${n}`);
                 if (box) box.style.borderColor = m.unlocked_tranche >= n ? "#10b981" : "rgba(148,163,184,0.2)";
@@ -553,9 +559,52 @@
             if (pdEl && res.bankable_risk) pdEl.textContent = `${res.bankable_risk.probability_of_default_pct}% (Prem: $${res.bankable_risk.recommended_premium_usd})`;
             if (phEl && res.crop_phenology) phEl.textContent = `Phenology: ${res.crop_phenology.detected_crop} (${res.crop_phenology.confidence_pct}% conf) — ${res.crop_phenology.phenology_phase}`;
             if (drEl && res.bankable_risk) drEl.textContent = `Drought Guard: ${res.bankable_risk.drought_guard_status}`;
+
+            openFarmUnderwritingModal(p, res);
         } catch (err) {
             if (engEl) engEl.textContent = `Engine: DeepMLP-4Layer (Backend connecting: ${err.message})`;
         }
+    }
+
+    function openFarmUnderwritingModal(p, res) {
+        const overlay = document.getElementById("farm-underwriting-modal");
+        if (!overlay || !res || !res.model) return;
+        const m = res.model;
+        const tel = res.telemetry || {};
+        const ha = Number(p.verified_hectares || p.area_ha || 0);
+
+        document.getElementById("uw-engine-badge").textContent = `${m.inference_engine} • ${res.weather_source}`;
+        document.getElementById("uw-modal-title").textContent = `Farm Underwriting — ${p.parcel_name || p.parcel_uid} (${ha.toFixed(2)} ha)`;
+        document.getElementById("uw-modal-subtitle").textContent =
+            `${res.crop_phenology?.detected_crop || p.crop_type} (${res.crop_phenology?.confidence_pct || "--"}% conf) — ${res.crop_phenology?.phenology_phase || p.district}`;
+        document.getElementById("uw-risk-grade").textContent = res.bankable_risk?.risk_grade || "--";
+        document.getElementById("uw-score").textContent = `${m.agronomic_score}/100`;
+        document.getElementById("uw-yield").textContent = `${m.predicted_yield_t_ha} t/ha`;
+        document.getElementById("uw-pd").textContent = `${res.bankable_risk?.probability_of_default_pct ?? "--"}% (Prem: $${res.bankable_risk?.recommended_premium_usd ?? "--"})`;
+
+        document.getElementById("uw-stage-name").textContent = m.farming_stage;
+        document.getElementById("uw-t1-amt").textContent = `$${(110 * ha).toFixed(0)}`;
+        document.getElementById("uw-t2-amt").textContent = `$${(260 * ha).toFixed(0)}`;
+        document.getElementById("uw-t3-amt").textContent = `$${(450 * ha).toFixed(0)}`;
+        [1, 2, 3].forEach(n => {
+            const box = document.getElementById(`uw-box-t${n}`);
+            if (box) box.style.borderColor = m.unlocked_tranche >= n ? "#10b981" : "rgba(148,163,184,0.16)";
+        });
+
+        const disb = Number(p.disbursed_usd || 0);
+        const avail = Math.max(0, Number(res.credit_limit_usd) - disb);
+        document.getElementById("uw-avail-box").innerHTML =
+            `<strong>Unlocked Tranche ${m.unlocked_tranche}:</strong> $${Number(res.credit_limit_usd).toFixed(2)} | ` +
+            `<strong>Available:</strong> $${avail.toFixed(2)} | ` +
+            `<strong>Stage 3 Upside:</strong> $${Number(res.potential_max_usd).toFixed(2)}`;
+        document.getElementById("uw-telemetry-box").textContent =
+            `Biophysical Telemetry: NDVI ${tel.ndvi ?? "--"} | NDRE ${tel.ndre ?? "--"} | NDWI ${tel.ndwi ?? "--"} | VCI ${tel.vci ?? "--"}% | Soil Moisture ${res.live_weather?.soil_moisture ?? "--"} m³/m³`;
+        document.getElementById("uw-drought-box").textContent =
+            `Parametric VCI Drought Guard: ${res.bankable_risk?.drought_guard_status || "Armed (VCI < 35%)"}`;
+
+        setTimeout(() => {
+            overlay.classList.remove("hidden");
+        }, 1400);
     }
 
     function wireForms() {
@@ -969,6 +1018,43 @@
                     return;
                 }
                 window.AgriShieldReport.shareEmail(target, lastTelemetry, apiFetch);
+            });
+        }
+
+        const uwModal = document.getElementById("farm-underwriting-modal");
+        function closeUwModal() {
+            if (uwModal) uwModal.classList.add("hidden");
+        }
+        const closeUwBtn = document.getElementById("btn-close-uw-modal");
+        if (closeUwBtn) closeUwBtn.addEventListener("click", closeUwModal);
+        const cancelUwBtn = document.getElementById("btn-uw-close");
+        if (cancelUwBtn) cancelUwBtn.addEventListener("click", closeUwModal);
+        if (uwModal) {
+            uwModal.addEventListener("click", (e) => {
+                if (e.target === uwModal) closeUwModal();
+            });
+        }
+        const uwEcocashBtn = document.getElementById("btn-uw-ecocash");
+        if (uwEcocashBtn) {
+            uwEcocashBtn.addEventListener("click", () => {
+                closeUwModal();
+                openDisburseModal();
+            });
+        }
+        const uwCaimexBtn = document.getElementById("btn-uw-caimex");
+        if (uwCaimexBtn) {
+            uwCaimexBtn.addEventListener("click", () => {
+                closeUwModal();
+                openPanel("caimex");
+                runLiveCaimexPrompt("Explain this farm's current crop phenology, Deep MLP credit score, 3-stage EcoCash tranche readiness, and multi-season crop rotation plan.");
+            });
+        }
+        const uwPdfBtn = document.getElementById("btn-uw-pdf");
+        if (uwPdfBtn) {
+            uwPdfBtn.addEventListener("click", () => {
+                if (selectedParcelObj) {
+                    window.AgriShieldReport.downloadPDF(selectedParcelObj, lastTelemetry, lastCaimexExplanation);
+                }
             });
         }
 

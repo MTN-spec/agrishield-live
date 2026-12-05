@@ -689,6 +689,82 @@
         </div>
     </div>
 
+    <!-- ===== FARM UNDERWRITING & DEEP-MLP SPLIT-CARD POPUP MODAL (OPTION 3) ===== -->
+    <div id="farm-underwriting-modal" class="ecocash-modal-overlay hidden">
+        <div class="ecocash-modal-card" role="dialog" aria-modal="true" aria-labelledby="uw-modal-title" style="max-width:960px; width:94vw;">
+            <button type="button" id="btn-close-uw-modal" class="ecocash-modal-close" title="Return to Map">&times;</button>
+
+            <div class="ecocash-modal-left" style="flex:1.25;">
+                <div class="ecocash-modal-badge" id="uw-engine-badge">
+                    DeepMLP-4Layer (6-&gt;64-&gt;32-&gt;16-&gt;2) • Live Underwriting
+                </div>
+                <h2 id="uw-modal-title" style="font-size:22px;font-weight:700;color:#ffffff;margin:0 0 4px 0;">Farm Underwriting — --</h2>
+                <p id="uw-modal-subtitle" style="font-size:12.5px;color:#94a3b8;margin:0 0 16px 0;">--</p>
+
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:16px;">
+                    <div class="ecocash-mini-stat" style="text-align:left; padding:12px;">
+                        <span class="ecocash-mini-lbl">Bankable Risk Grade</span>
+                        <span class="ecocash-mini-val" id="uw-risk-grade" style="color:#34d399; font-size:15px; margin-top:4px;">--</span>
+                    </div>
+                    <div class="ecocash-mini-stat" style="text-align:left; padding:12px;">
+                        <span class="ecocash-mini-lbl">Agronomic Credit Score</span>
+                        <span class="ecocash-mini-val" id="uw-score" style="color:#38bdf8; font-size:16px; margin-top:4px;">--</span>
+                    </div>
+                    <div class="ecocash-mini-stat" style="text-align:left; padding:12px;">
+                        <span class="ecocash-mini-lbl">Predicted Yield</span>
+                        <span class="ecocash-mini-val" id="uw-yield" style="color:#f8fafc; font-size:16px; margin-top:4px;">--</span>
+                    </div>
+                    <div class="ecocash-mini-stat" style="text-align:left; padding:12px;">
+                        <span class="ecocash-mini-lbl">Default Prob (PD)</span>
+                        <span class="ecocash-mini-val" id="uw-pd" style="color:#fbbf24; font-size:15px; margin-top:4px;">--</span>
+                    </div>
+                </div>
+
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                    <button type="button" id="btn-uw-ecocash" class="agri-btn sky" style="margin-top:0;">Open EcoCash Settlement</button>
+                    <button type="button" id="btn-uw-caimex" class="agri-btn" style="margin-top:0;">Ask CAIMEX AI</button>
+                </div>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px;">
+                    <button type="button" id="btn-uw-pdf" class="agri-btn sky" style="margin-top:0;background:rgba(56,189,248,0.12);border:1px solid rgba(56,189,248,0.35);color:#7dd3fc;">Download ArcGIS PDF</button>
+                    <button type="button" id="btn-uw-close" class="agri-btn sky" style="margin-top:0;background:rgba(148,163,184,0.12);border:1px solid rgba(148,163,184,0.3);color:#cbd5e1;">Return to Map</button>
+                </div>
+            </div>
+
+            <div class="ecocash-modal-right" style="flex:1;">
+                <div>
+                    <div style="font-size:11px;font-weight:700;letter-spacing:0.8px;color:#38bdf8;text-transform:uppercase;margin-bottom:8px;">3-Stage Progressive Funding Ledger</div>
+                    <div id="uw-stage-name" style="font-size:13px;font-weight:700;color:#34d399;margin-bottom:10px;">Stage: --</div>
+                    <div class="ecocash-summary-grid">
+                        <div class="ecocash-mini-stat" id="uw-box-t1">
+                            <span class="ecocash-mini-val" id="uw-t1-amt">--</span>
+                            <span class="ecocash-mini-lbl">Stage 1 ($110/ha)</span>
+                        </div>
+                        <div class="ecocash-mini-stat" id="uw-box-t2">
+                            <span class="ecocash-mini-val" id="uw-t2-amt" style="color:#38bdf8;">--</span>
+                            <span class="ecocash-mini-lbl">Stage 2 (58+)</span>
+                        </div>
+                        <div class="ecocash-mini-stat" id="uw-box-t3">
+                            <span class="ecocash-mini-val" id="uw-t3-amt" style="color:#10b981;">--</span>
+                            <span class="ecocash-mini-lbl">Stage 3 (78+)</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="uw-avail-box" style="font-size:12px;color:#e2e8f0;background:rgba(15,25,35,0.9);border:1px solid rgba(16,185,129,0.32);border-radius:10px;padding:10px 12px;line-height:1.5;">
+                    Unlocked Available: --
+                </div>
+
+                <div id="uw-telemetry-box" style="font-size:11.5px;color:#cbd5e1;background:rgba(15,25,35,0.85);border:1px solid rgba(148,163,184,0.18);border-radius:10px;padding:10px 12px;line-height:1.5;">
+                    Biophysical Telemetry: NDVI -- | NDRE -- | NDWI -- | VCI --
+                </div>
+
+                <div id="uw-drought-box" style="font-size:11.5px;color:#fbbf24;line-height:1.45;">
+                    Parametric VCI Drought Guard: Armed (VCI &lt; 35%)
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Leaflet JS -->
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.js"></script>
