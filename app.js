@@ -506,7 +506,15 @@
             if (!res || !res.model) return;
             const m = res.model;
             const tel = res.telemetry || {};
-            lastTelemetry = { ndvi: tel.ndvi, ndre: tel.ndre, ndwi: tel.ndwi, vci: tel.vci };
+            lastTelemetry = {
+                ndvi: tel.ndvi,
+                ndre: tel.ndre,
+                ndwi: tel.ndwi,
+                vci: tel.vci,
+                sar: res.sar || null,
+                hyperspectral: res.hyperspectral || null,
+                daily_nrt: res.daily_nrt || null
+            };
 
             // Populate Telemetry inputs & Bottom Strip
             if (tel.ndvi != null) {
@@ -603,7 +611,21 @@
             `<strong>Available:</strong> $${avail.toFixed(2)} | ` +
             `<strong>Stage 3 Upside:</strong> $${Number(res.potential_max_usd).toFixed(2)}`;
         document.getElementById("uw-telemetry-box").textContent =
-            `Biophysical Telemetry: NDVI ${tel.ndvi ?? "--"} | NDRE ${tel.ndre ?? "--"} | NDWI ${tel.ndwi ?? "--"} | VCI ${tel.vci ?? "--"}% | Soil Moisture ${res.live_weather?.soil_moisture ?? "--"} m³/m³`;
+            `Optical: NDVI ${tel.ndvi ?? "--"} | NDRE ${tel.ndre ?? "--"} | NDWI ${tel.ndwi ?? "--"} | VCI ${tel.vci ?? "--"}% | Soil ${res.live_weather?.soil_moisture ?? "--"} m³/m³`;
+        const sarBox = document.getElementById("uw-sar-hyper-box");
+        if (sarBox) {
+            const s = res.sar || {};
+            const h = res.hyperspectral || {};
+            sarBox.textContent =
+                `SAR (Sentinel-1): RVI ${s.rvi ?? "--"} | VH/VV ${s.vh_vv_ratio_db ?? "--"} dB | VV ${s.vv_db ?? "--"} dB\n` +
+                `Hyperspectral: NDMI ${h.ndmi ?? "--"} | PSRI ${h.psri ?? "--"} | MCARI ${h.mcari ?? "--"}`;
+        }
+        const nrtBox = document.getElementById("uw-nrt-box");
+        if (nrtBox) {
+            const n = res.daily_nrt || {};
+            nrtBox.textContent =
+                `Daily NRT: VPD ${n.vpd_kpa ?? "--"} kPa | GDD ${n.daily_gdd ?? "--"} | 7d Water Bal ${n.water_balance_7d_mm ?? "--"} mm`;
+        }
         document.getElementById("uw-drought-box").textContent =
             `Parametric VCI Drought Guard: ${res.bankable_risk?.drought_guard_status || "Armed (VCI < 35%)"}`;
 

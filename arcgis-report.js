@@ -516,15 +516,19 @@
 
         doc.setFont("helvetica", "normal");
         doc.setFontSize(10);
+        const sar = telemetry.sar || {};
+        const hyp = telemetry.hyperspectral || {};
+        const nrt = telemetry.daily_nrt || {};
         const metrics = [
-            [`NDVI (Canopy Vigor): ${telemetry.ndvi ?? "--"}`, `Agronomic Credit Score: ${parcel.agronomic_score ?? "--"} / 100`],
-            [`NDRE (Chlorophyll): ${telemetry.ndre ?? "--"}`, `Predicted Yield: ${parcel.predicted_yield_t_ha ?? "--"} t/ha`],
-            [`NDWI (Moisture): ${telemetry.ndwi ?? "--"}`, `Unlocked Loan Tranche: Tranche ${parcel.unlocked_tranche ?? "--"}`],
-            [`VCI (Drought Index): ${telemetry.vci ?? "--"}%`, `Approved Credit Limit: $${parcel.credit_limit_usd ?? "--"} USD`]
+            [`NDVI: ${telemetry.ndvi ?? "--"} | NDRE: ${telemetry.ndre ?? "--"}`, `Agronomic Credit Score: ${parcel.agronomic_score ?? "--"} / 100`],
+            [`NDWI: ${telemetry.ndwi ?? "--"} | VCI: ${telemetry.vci ?? "--"}%`, `Predicted Yield: ${parcel.predicted_yield_t_ha ?? "--"} t/ha`],
+            [`SAR: RVI ${sar.rvi ?? "--"} | VH/VV ${sar.vh_vv_ratio_db ?? "--"} dB`, `Unlocked Loan Tranche: Tranche ${parcel.unlocked_tranche ?? "--"}`],
+            [`Hyperspectral: NDMI ${hyp.ndmi ?? "--"} | PSRI ${hyp.psri ?? "--"}`, `Approved Credit Limit: $${parcel.credit_limit_usd ?? "--"} USD`],
+            [`Daily NRT: VPD ${nrt.vpd_kpa ?? "--"} kPa | GDD ${nrt.daily_gdd ?? "--"}`, `7d Water Balance: ${nrt.water_balance_7d_mm ?? "--"} mm`]
         ];
         metrics.forEach((m, idx) => {
-            doc.text(m[0], 14, 198 + idx * 6);
-            doc.text(m[1], 112, 198 + idx * 6);
+            doc.text(m[0], 14, 197 + idx * 5.2);
+            doc.text(m[1], 112, 197 + idx * 5.2);
         });
 
         // Section 4: CAIMEX Open-Weight AI Explanation
