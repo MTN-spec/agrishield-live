@@ -329,7 +329,8 @@ def call_caimex_ai(task_type: str, parcel_id: Optional[str], prompt_text: str) -
     system_prompt = (
         "You are AgriShield CAIMEX Risk & Agronomy Advisor for Zimbabwean SMEs and farmers. "
         "Provide concise, responsible, data-grounded explanations using ONLY the verified PostGIS, "
-        "Sentinel-2, and DJI Mavic 3 metrics provided. Never invent unverified numbers."
+        "Sentinel-2 Optical, Sentinel-1 SAR, Hyperspectral, Daily NRT, and DJI Mavic 3 metrics provided. "
+        "Never invent unverified numbers. Respond directly without markdown clutter."
     )
     used_model = CAIMEX_MODEL
     payload = {
@@ -339,13 +340,13 @@ def call_caimex_ai(task_type: str, parcel_id: Optional[str], prompt_text: str) -
             {"role": "user", "content": prompt_text},
         ],
         "temperature": 0.2,
-        "max_tokens": 450,
+        "max_tokens": 1500,
     }
     headers = {
         "Authorization": f"Bearer {CAIMEX_API_KEY}",
         "Content-Type": "application/json",
     }
-    resp = requests.post(f"{CAIMEX_API_BASE}/v1/chat/completions", headers=headers, json=payload, timeout=20)
+    resp = requests.post(f"{CAIMEX_API_BASE}/v1/chat/completions", headers=headers, json=payload, timeout=30)
     if resp.status_code == 404 and "model_not_found" in resp.text:
         try:
             m_resp = requests.get(f"{CAIMEX_API_BASE}/v1/models", headers=headers, timeout=10)
@@ -366,7 +367,8 @@ def call_caimex_ai(task_type: str, parcel_id: Optional[str], prompt_text: str) -
         raise HTTPException(status_code=502, detail=f"CAIMEX API error ({resp.status_code}): {resp.text[:250]}")
 
     data = resp.json()
-    reply = data["choices"][0]["message"]["content"]
+    msg_obj = data["choices"][0]["message"]
+    reply = (msg_obj.get("content") or msg_obj.get("reasoning_content") or msg_obj.get("reasoning") or "").strip()
 
     try:
         valid_uuid = str(uuid.UUID(str(parcel_id))) if parcel_id else None

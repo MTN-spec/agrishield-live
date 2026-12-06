@@ -868,7 +868,10 @@
                         parcel_context: ctx
                     })
                 });
-                lastCaimexExplanation = `[LIVE CAIMEX: ${res.model}]\n${res.response}`;
+                const aiText = (res.response && String(res.response).trim())
+                    ? String(res.response).trim()
+                    : "CAIMEX processed the context; please ask a more specific question.";
+                lastCaimexExplanation = `[LIVE CAIMEX: ${res.model}]\n${aiText}`;
                 if (out) out.textContent = lastCaimexExplanation;
                 if (caimexBadge) {
                     caimexBadge.style.background = "rgba(16,185,129,0.12)";
@@ -876,7 +879,7 @@
                     caimexBadge.style.color = "#34d399";
                     caimexBadge.textContent = `LIVE CAIMEX VERIFIED • ${res.model}`;
                 }
-                appendCaimexMsg("ai", res.response);
+                appendCaimexMsg("ai", aiText);
             } catch (err) {
                 const ha = ctx.verified_hectares || 0;
                 const t1Usd = (110 * ha).toFixed(2);
