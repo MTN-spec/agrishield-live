@@ -67,7 +67,12 @@
     }
 
     function initMap() {
-        map = L.map("map", { zoomControl: false, preferCanvas: true }).setView([-19.0154, 29.1549], 7);
+        map = L.map("map", {
+            zoomControl: false,
+            preferCanvas: true,
+            zoomSnap: 0.25,
+            zoomDelta: 0.5
+        }).setView([-19.0154, 29.1549], 7);
 
         // Enforce strict GIS z-index stacking: Admin (410) < Zim Parcels (430) < Farm Boundaries (460) < Insured (480)
         map.createPane("adminPane").style.zIndex = 410;
@@ -1405,7 +1410,8 @@
             }).addTo(zimBoundaryLayer);
             const zb = zimBoundaryLayer.getBounds();
             if (zb && zb.isValid()) {
-                map.fitBounds(zb, { padding: [18, 18] });
+                map.invalidateSize();
+                map.fitBounds(zb, { paddingTopLeft: [16, 16], paddingBottomRight: [350, 105] });
             }
         }
         if (window.AGRISHIELD_ZIM_PROVINCES && zimProvincesLayer) {
