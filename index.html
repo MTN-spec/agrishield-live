@@ -29,12 +29,31 @@
         .eco-bar {
             background: rgba(6, 13, 23, 0.96);
             border-bottom: 1px solid rgba(56, 189, 248, 0.25);
-            padding: 6px 16px;
+            padding: 0 16px;
+            height: 38px;
             display: flex;
             align-items: center;
             justify-content: space-between;
             z-index: 1005;
-            position: relative;
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+        }
+        .sidebar {
+            top: 38px !important;
+            height: calc(100vh - 38px) !important;
+        }
+        .topbar {
+            top: 38px !important;
+        }
+        .map-container {
+            top: calc(38px + var(--topbar-height)) !important;
+            height: calc(100vh - 38px - var(--topbar-height)) !important;
+        }
+        .right-panel {
+            top: calc(38px + var(--topbar-height)) !important;
+            height: calc(100vh - 38px - var(--topbar-height)) !important;
         }
         .eco-back {
             display: inline-flex;
